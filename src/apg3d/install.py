@@ -116,7 +116,8 @@ def init(root: Path, force: bool = False, log=print) -> dict:
     if version_gate.ensure_config_version(root):
         log(f"{paths.CONFIG}: layout version -> {VERSION}")
     guide = root / paths.MIGRATION_GUIDE
-    guide.write_text(migration_guide(manifest.get("version")))
+    if not guide.exists() or manifest.get("version") != VERSION:
+        guide.write_text(migration_guide(manifest.get("version")))
     (apg / "layers" / ".gitkeep").touch()
 
     added = scaffold_gitignore(root)
