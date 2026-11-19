@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+from pathlib import Path
 
 from . import Call, ToolError, arr, s, tool
 
@@ -65,6 +66,26 @@ def apg_edge(c: Call):
     for kv in c.get("properties") or []:
         args += ["--prop", kv]
     return _cli(c, "node_cmd", args)
+
+
+@tool("apg_project", "Project lifecycle (main-checkout operations; the navigator runs them): start <name> creates branch + "
+      "worktree apg/.worktrees/<name> with main's graphs; verify <name> runs the plan verify + merge-strength gate; "
+      "merge <name> verifies, merges into the default branch, rebuilds main's graphs and removes the worktree; "
+      "delete <name> discards an unmerged project only with force; list shows projects.",
+      {"action": s("start | verify | merge | delete | list", True, enum=["start", "verify", "merge", "delete", "list"]),
+       "name": s("project name [a-z0-9][a-z0-9-]*"), "force": s('"true" to delete unmerged work')},
+      timeout_ms=1_800_000)
+def apg_project(c: Call):
+    act = c.need("action")
+    args = [act] + ([c.need("name")] if act != "list" else [])
+    if c.get("force") == "true":
+        args.append("--force")
+    from ..paths import WORKTREES
+    root = c.root
+    if WORKTREES in root.as_posix():  # called from inside a worktree: operate on its main checkout
+        root = Path(root.as_posix().split("/" + WORKTREES + "/")[0])
+    c = Call(root, c.input, c.agent, c.session)
+    return _cli(c, "project_cmd", args)
 
 
 @tool("apg_spec_lint", "Lint the durable spec: model rules, cardinalities, R3/R4, body budget (blocking) and wording advisories.",

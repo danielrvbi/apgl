@@ -141,6 +141,20 @@ def recorded_key(db: Path) -> str | None:
         return None
 
 
+def reanchor(root: Path, db: Path) -> None:
+    """Refresh the Scan row's git state when the content is unchanged (a commit
+    elsewhere moved HEAD), so freshness gates agree with the tree."""
+    repo = gitrepo.open_repo(root)
+    if repo is None:
+        return
+    import ladybug as lb
+    d = lb.Database(str(db))
+    c = lb.Connection(d)
+    c.execute(f"MATCH (s:Scan {{fqn: '{SCAN_HEAD}'}}) SET s.git_sha = $sha, s.git_clean = $clean",
+              {"sha": gitrepo.head_sha(repo), "clean": "true" if gitrepo.is_clean(repo) else "false"})
+    del c, d
+
+
 def select_frontends(target: Target, files: list[str], fes: dict[str, Frontend], languages: list[str]) -> list[Frontend]:
     wanted = languages or target.scanners
     if wanted:
@@ -212,6 +226,7 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
     key = content_key(root, files, extra)
     key = hashlib.sha256((key + json.dumps(cfg.raw, sort_keys=True) + target.name).encode()).hexdigest()
     if not force and recorded_key(db) == key:
+        reanchor(root, db)
         return f"target {target.name}: up to date ({len(files)} files) -> {paths.rel(root, db)}"
 
     fes = all_frontends(cfg.frontend_dir)
