@@ -1,3 +1,77 @@
-"""opencode tools: authoring."""
+"""opencode tools: sessions, durable spec mutations, spec lint (plans/reviews/projects in plan.py)."""
 
-from . import tool, s, arr, Call, ToolError  # noqa: F401
+from __future__ import annotations
+
+import contextlib
+import io
+
+from . import Call, ToolError, arr, s, tool
+
+WT = s("The project worktree to act on (the path `apg_project start` printed); mutations are refused on main.")
+
+
+def _cli(c: Call, mod: str, args: list[str]) -> str:
+    m = __import__(f"apg3d.{mod}", fromlist=["main"])
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            rc = m.main(args, c.root)
+        except SystemExit as e:
+            raise ToolError(f"bad arguments: {buf.getvalue().strip()}") from e
+    out = buf.getvalue().strip()
+    return out if not rc else f"{out}\n(exit {rc})"
+
+
+@tool("apg_session", "Single-writer session lifecycle for durable spec mutations: start → apg_node/apg_edge … → save "
+      "(one atomic commit `apg: graph mutation (...)`) → end; or abort (restores every touched node file). "
+      "end refuses while unsaved mutations exist.",
+      {"action": s("start | status | save | end | abort", True, enum=["start", "status", "save", "end", "abort"]),
+       "directory": WT})
+def apg_session(c: Call):
+    return _cli(c, "session", [c.need("action")])
+
+
+@tool("apg_node", "Add, update or remove a durable spec node (apg/layers/<layer>/<type>/<name>.json). Layers/types: "
+      "requirements: stakeholder,user,requirement,constraint | domain: group,actor,entity(kind=entity|event),value,service,constraint | "
+      "solution: system,container(kind),component,person,role(applies-to=container|component|both),constraint | "
+      "implementation: note,constraint | global: constraint. Names match [a-z0-9][a-z0-9-]*. Bodies: one present-tense sentence ≤244 chars. "
+      "Needs a live session in a project worktree.",
+      {"action": s("add | update | rm", True, enum=["add", "update", "rm"]), "layer": s("layer", True),
+       "type": s("node type", True), "name": s("node name", True), "body": s("node body"),
+       "properties": arr("key=value properties to set"), "unset": arr("property keys to remove"), "directory": WT})
+def apg_node(c: Call):
+    args = ["node", c.need("action"), c.need("layer"), c.need("type"), c.need("name")]
+    if c.get("body") is not None:
+        args += ["--body", c.get("body")]
+    for kv in c.get("properties") or []:
+        args += ["--prop", kv]
+    for k in c.get("unset") or []:
+        args += ["--unset", k]
+    return _cli(c, "node_cmd", args)
+
+
+@tool("apg_edge", "Add, update or remove a durable spec edge (both endpoint files are written). Kinds and shapes: "
+      "requires (stakeholder|user→requirement), contains (requirement→requirement, group→group|entity|service, entity→value, "
+      "system→container, container→component), driven-by (service→requirement), reads/writes (service→entity), calls "
+      "(actor|service→service), publishes/subscribes (→entity kind=event), realises (component→service), is-role "
+      "(container|component→role), uses (person→component), represents (actor→user, person→actor), implemented-by "
+      "(component→code or 3D FQN, e.g. models/case.3mf::Case or models/case.blend::Case), details (note→one code/3D FQN), "
+      "applies-to (implementation constraint→language id e.g. 3mf, blend, py).",
+      {"action": s("add | update | rm", True, enum=["add", "update", "rm"]), "kind": s("edge kind", True),
+       "source": s("source FQN <layer>.<type>.<name>", True), "target": s("target FQN", True),
+       "properties": arr("key=value edge properties"), "directory": WT})
+def apg_edge(c: Call):
+    args = ["edge", c.need("action"), c.need("kind"), c.need("source"), c.need("target")]
+    for kv in c.get("properties") or []:
+        args += ["--prop", kv]
+    return _cli(c, "node_cmd", args)
+
+
+@tool("apg_spec_lint", "Lint the durable spec: model rules, cardinalities, R3/R4, body budget (blocking) and wording advisories.",
+      {"tier": s("requirements | domain | solution (cumulative scope); default all")})
+def apg_spec_lint(c: Call):
+    args = ["lint"] + (["--tier", c.get("tier")] if c.get("tier") else [])
+    try:
+        return _cli(c, "spec_lint", args)
+    except RuntimeError as e:
+        return str(e)

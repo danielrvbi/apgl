@@ -238,7 +238,7 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
     records.extend(authored_records(root))
     records.extend(transient_records(root))
     g, rep = ingest(records, IngestOptions(base=base, config=cfg, is_ignored=probe, target_admits=target.admits))
-    _validate_layers(root, g)
+    _validate_layers(root, g, target.name)
     counts = build_db(g, db)
     if logs:
         with logp.open("a") as fh:
@@ -253,12 +253,9 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
     return line
 
 
-def _validate_layers(root: Path, g) -> None:
-    try:
-        from .layers.code_refs import validate_code_refs
-    except ImportError:
-        return
-    validate_code_refs(root, g)
+def _validate_layers(root: Path, g, target: str) -> None:
+    from .layers.code_refs import validate_code_refs
+    validate_code_refs(root, g, target)
 
 
 def cmd_scan(root: Path, targets: list[str | None] | None = None, all_targets: bool = False, force: bool = False,

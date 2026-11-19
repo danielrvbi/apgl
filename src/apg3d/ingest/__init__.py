@@ -141,7 +141,9 @@ def _props(p) -> str:
     return json.dumps(p, sort_keys=True, default=str)
 
 
-def ingest(records: Iterable[dict], opts: IngestOptions) -> tuple[Graph, IngestReport]:
+def ingest(records: Iterable[dict], opts: IngestOptions, prune: bool = True) -> tuple[Graph, IngestReport]:
+    """`prune=False` keeps edges whose endpoint is outside this record set (the
+    layer re-projection resolves those against an existing graph)."""
     g = Graph()
     rep = IngestReport()
     base = opts.base
@@ -409,5 +411,5 @@ def ingest(records: Iterable[dict], opts: IngestOptions) -> tuple[Graph, IngestR
             cols[c] = r.get(c)
         g.add_edge(rel, a, b, **cols)
 
-    rep.dangling_edges = g.prune_edges()
+    rep.dangling_edges = g.prune_edges() if prune else 0
     return g, rep
