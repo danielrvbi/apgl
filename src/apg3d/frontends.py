@@ -23,6 +23,7 @@ class Frontend:
     builtin: bool = True
     match: Callable[[str], bool] | None = None  # custom path predicate (overrides exts)
     stream_args: list[str] = field(default_factory=list)
+    per_file: bool = False  # self-contained per-file record groups -> fact-cacheable
 
     def wants(self, relpath: str) -> bool:
         if self.match is not None:
@@ -36,8 +37,8 @@ def _py(mod: str) -> Callable[[], list[str]]:
 
 def builtin_frontends() -> dict[str, Frontend]:
     fes = {
-        "3mf": Frontend("3mf", (".3mf",), _py("threemf")),
-        "blend": Frontend("blend", (".blend",), _py("blend")),
+        "3mf": Frontend("3mf", (".3mf",), _py("threemf"), per_file=True),
+        "blend": Frontend("blend", (".blend",), _py("blend"), per_file=True),
     }
     try:
         from .scanners import agents, structural  # noqa: F401  (phase 9)

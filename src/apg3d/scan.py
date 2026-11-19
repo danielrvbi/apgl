@@ -167,10 +167,7 @@ def select_frontends(target: Target, files: list[str], fes: dict[str, Frontend],
     return auto or [fes[l] for l in DEFAULT_AUTO if l in fes]
 
 
-def run_frontend(fe: Frontend, root: Path, files: list[str], excludes: list[str], log) -> tuple[list[dict], str | None]:
-    mine = [f for f in files if fe.wants(f)]
-    if not mine:
-        return [], None
+def _spawn(fe: Frontend, root: Path, mine: list[str], excludes: list[str], log, extra: list[str] = ()) -> tuple[list[dict], str | None]:
     cmd = fe.command()
     if cmd is None:
         return [], f"{fe.lang}: frontend not installed"
@@ -178,7 +175,7 @@ def run_frontend(fe: Frontend, root: Path, files: list[str], excludes: list[str]
         tf.write("".join(str(root / f) + "\n" for f in mine))
         targets = tf.name
     try:
-        argv = [*cmd, str(root), "--id-prefix", f"{fe.lang}_", *fe.stream_args, "--targets", targets, *excludes]
+        argv = [*cmd, str(root), "--id-prefix", f"{fe.lang}_", *fe.stream_args, "--targets", targets, *extra, *excludes]
         proc = subprocess.run(argv, capture_output=True, text=True, cwd=root)
     finally:
         os.unlink(targets)
@@ -186,12 +183,47 @@ def run_frontend(fe: Frontend, root: Path, files: list[str], excludes: list[str]
         log(f"[{fe.lang}] {proc.stderr.strip()}")
     if proc.returncode != 0:
         return [], f"{fe.lang}: exit {proc.returncode}"
-    recs = []
-    for line in proc.stdout.splitlines():
-        line = line.strip()
-        if line:
-            recs.append(json.loads(line))
-    return recs, None
+    return [json.loads(l) for l in proc.stdout.splitlines() if l.strip()], None
+
+
+def run_frontend(fe: Frontend, root: Path, files: list[str], excludes: list[str], log,
+                 stats: dict | None = None) -> tuple[list[dict], str | None]:
+    from . import incremental as inc
+    mine = [f for f in files if fe.wants(f)]
+    if not mine:
+        return [], None
+    if not fe.per_file:
+        extra = ["--cache-dir", str(inc.facts_root(root) / fe.lang), "--cache-key", inc.cache_key(fe.lang)]
+        return _spawn(fe, root, mine, excludes, log, extra if not fe.builtin else [])
+    store = inc.FactStore(root, fe.lang)
+    digests = {f: inc.file_digest(root / f) for f in mine}
+    groups: dict[str, list[dict]] = {}
+    misses = []
+    for f in mine:
+        hit = store.get(digests[f])
+        if hit is None:
+            misses.append(f)
+        else:
+            groups[f] = hit
+    if misses:
+        recs, err = _spawn(fe, root, misses, excludes, log)
+        if err:
+            return [], err
+        by_path = inc.split_by_asset(recs)
+        for f in misses:
+            g = by_path.get(str((root / f).resolve()))
+            if g is None:
+                log(f"[{fe.lang}] {f}: frontend emitted nothing")
+                continue
+            store.put(digests[f], g)
+            groups[f] = g
+    if stats is not None:
+        stats[fe.lang] = (len(mine) - len(misses), len(mine))
+    out = []
+    for f in mine:
+        if f in groups:
+            out.extend(inc.rebase_group(groups[f], digests[f], fe.lang, root / f))
+    return out, None
 
 
 def authored_records(root: Path) -> list[dict]:
@@ -242,8 +274,9 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
         meta["git_sha"] = gitrepo.head_sha(repo)
         meta["git_clean"] = gitrepo.is_clean(repo)
     records: list[dict] = [meta]
+    stats: dict = {}
     for fe in chosen:
-        recs, err = run_frontend(fe, root, files, list(excludes), logs.append)
+        recs, err = run_frontend(fe, root, files, list(excludes), logs.append, stats)
         if err:
             failures.append(err)
             continue
@@ -261,7 +294,9 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
     summary = ", ".join(f"{counts[k]} {k}" for k in ("Asset", "Object", "Mesh", "File", "Function", "Struct",
                                                       "Agent", "Requirement", "Component", "Task")
                         if counts.get(k))
+    cached = "; ".join(f"{l} cached {h}/{n}" for l, (h, n) in stats.items() if n)
     line = (f"target {target.name}: scanned {len(files)} files with {', '.join(f.lang for f in chosen) or 'no frontends'}"
+            f"{' (' + cached + ')' if cached else ''}"
             f" -> {summary or 'empty graph'} in {time.time() - t0:.1f}s -> {paths.rel(root, db)}")
     if failures:
         raise PartialGraph(f"{line}\npartial graph: {'; '.join(failures)} (see {LOG})")
