@@ -47,9 +47,9 @@ def kit_files() -> dict[str, bytes]:
     out[".opencode/plugins/apg3d.ts"] = (kit / "plugins" / "apg3d.ts").read_bytes()
     out[".opencode/lib/apg3d.ts"] = (kit / "lib" / "apg3d.ts").read_bytes()
     out[".opencode/lib/apg3d-tools.json"] = specs_json().encode()
-    for f in sorted((kit / "agents").iterdir(), key=lambda p: p.name):
-        if f.name.endswith(".md"):
-            out[f".opencode/agents/{f.name}"] = f.read_bytes()
+    from .agents import suite
+    for rel, text in suite().items():
+        out[rel] = text.encode()
     return out
 
 

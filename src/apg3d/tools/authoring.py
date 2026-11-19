@@ -88,6 +88,29 @@ def apg_project(c: Call):
     return _cli(c, "project_cmd", args)
 
 
+@tool("apg_agent_scaffold", "agent-builder only: render a 3D code-writer agent (kind blend → headless-Blender .blend work; "
+      "threemf → .3mf print-project work) with deny-by-default, worktree-rooted grants over the given roots (default: "
+      "every target's include roots). Writes `file` (.opencode/agents/<name>-implementer.md) on the main checkout; "
+      "commit it, then the navigator rebases/rescans and the user restarts opencode.",
+      {"kind": s("blend | threemf", True, enum=["blend", "threemf"]),
+       "file": s(".opencode/agents/<name>-implementer.md", True), "roots": arr("model folders the agent owns")},
+      fs_paths=["file"])
+def apg_agent_scaffold(c: Call):
+    import re
+    from ..agents import render_implementer
+    from ..config import ApgConfig
+    f = c.need("file")
+    m = re.fullmatch(r"\.opencode/agents/([a-z0-9][a-z0-9-]*-implementer)\.md", f)
+    if not m:
+        raise ToolError("file must be .opencode/agents/<name>-implementer.md")
+    roots = c.get("roots") or sorted({r for t in ApgConfig.load(c.root).targets for r in t.roots() if r})
+    rel, text = render_implementer(c.need("kind"), roots, m.group(1))
+    p = c.root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+    return f"wrote {rel} (roots: {', '.join(roots)}) — commit it on main; the `*-implementer` subagent glob already admits it"
+
+
 @tool("apg_spec_lint", "Lint the durable spec: model rules, cardinalities, R3/R4, body budget (blocking) and wording advisories.",
       {"tier": s("requirements | domain | solution (cumulative scope); default all")})
 def apg_spec_lint(c: Call):
