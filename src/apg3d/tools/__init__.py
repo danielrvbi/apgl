@@ -80,7 +80,7 @@ def arr(desc: str, required: bool = False) -> dict:
 
 def load_all() -> dict[str, ToolDef]:
     # Import side-effects register the tools.
-    from . import graph, authoring, threed, files  # noqa: F401
+    from . import graph, authoring, threed, files, plan  # noqa: F401
     return REGISTRY
 
 

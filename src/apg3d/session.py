@@ -122,6 +122,14 @@ def save(root: Path) -> str:
     n = len(st["files"])
     st["files"] = []
     _store(root, st)
+    # The commit carries exactly the layer files already projected into the graphs:
+    # re-anchor their Scan rows so freshness gates agree with the new HEAD.
+    from .config import ApgConfig
+    from .scan import reanchor
+    for t in ApgConfig.load(root).targets:
+        db = paths.db_path(root, t.name)
+        if db.exists():
+            reanchor(root, db)
     return f"saved {n} files in {sha[:12] if sha else '(no change)'}"
 
 

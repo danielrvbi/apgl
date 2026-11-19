@@ -43,9 +43,12 @@ def test_project_lifecycle(main_repo):
     cli(wt, "session", "save")
     cli(wt, "session", "end")
     # an implementer-style asset edit, committed in the worktree
+    from test_plans import cover_spec
+    cover_spec(wt, "cube-spec")
     cli(wt, "3mf", "set-profile", "models/cube.3mf", "layer_height=0.12")
     git(wt, "commit", "-q", "-am", "cube: 0.12 mm layers")
     cli(wt, "scan")
+    cli(wt, "plan", "done", "cube-spec", "1.1")
     assert not (m / "apg/layers/solution").exists()  # main untouched until merge
 
     _, out, _ = cli(m, "project", "merge", "cube-spec")

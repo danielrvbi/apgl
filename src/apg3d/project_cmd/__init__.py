@@ -113,17 +113,17 @@ def verify(root: Path, name: str) -> str:
     d = wt_dir(main, name)
     if not d.is_dir():
         raise ProjectError(f"no project `{name}` (expected worktree {d})")
-    msgs = []
+    from ..plan_cmd import PlanError, verify as plan_verify
     from ..spec_lint import lint
     errors, _ = lint(d, merge_strength=True)
+    problems = ["merge-strength validation failed:\n  " + "\n  ".join(errors)] if errors else []
     try:
-        from ..plan_cmd import verify as plan_verify
-        msgs.append(plan_verify(d, name))
-    except ImportError:
-        pass
-    if errors:
-        raise ProjectError("merge-strength validation failed:\n  " + "\n  ".join(errors))
-    return "\n".join(msgs + [f"project `{name}` verified (merge strength)"])
+        msg = plan_verify(d, name)
+    except PlanError as e:
+        problems.append(str(e))
+    if problems:
+        raise ProjectError("\n".join(problems))
+    return f"{msg}\nproject `{name}` verified (merge strength)"
 
 
 def merge(root: Path, name: str, rebuild: bool = True) -> str:
