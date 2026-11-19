@@ -7,3 +7,7 @@ from pathlib import Path
 
 def client(root: Path):
     return None
+
+
+def is_live(root: Path) -> bool:
+    return False

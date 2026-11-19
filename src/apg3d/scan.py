@@ -1,0 +1,274 @@
+"""`apg3d scan` — targeted scan of one (or every) configured target into its own graph.
+
+Port of apg `src/scan.rs`, re-shaped around named targets: a target's include
+globs decide the ONLY trees walked (never the whole repo), its exclude globs and
+the repo .gitignore prune them, and its graph lands at
+`apg/.trans/graphs/<target>/db.lbug`. Frontends follow apg's contract and are
+spawned once per stream with a `--targets` file listing exactly the target's
+files for that stream. The authored layers and transient plans/feedback are
+chained after the scanned records, as in apg.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import paths, version_gate
+from .config import ApgConfig, Target, matches_glob
+from .frontends import DEFAULT_AUTO, Frontend, all_frontends
+from .git import repo as gitrepo
+from .ingest import SCAN_HEAD, IngestOptions, ingest
+from .load.full import build_db
+
+SKIP_DIRS = {".git", "node_modules", "target", "__pycache__", ".venv", "venv", ".worktrees", ".trans"}
+LOG = "apg/.trans/apg-frontend.log"
+
+
+class PartialGraph(RuntimeError):
+    pass
+
+
+@contextmanager
+def scan_lock(root: Path):
+    p = root / paths.TRANS / "specs.lock"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def target_files(root: Path, target: Target, excludes: list[str], ignored) -> list[str]:
+    """Repo-relative files the target covers: walk only the include roots."""
+    out: set[str] = set()
+    for r in target.roots():
+        start = root / r if r else root
+        if start.is_file():
+            cands = [start]
+        elif start.is_dir():
+            cands = []
+            for dirpath, dirnames, filenames in os.walk(start):
+                rel_dir = Path(dirpath).relative_to(root).as_posix()
+                keep = []
+                for d in dirnames:
+                    rd = f"{rel_dir}/{d}" if rel_dir != "." else d
+                    if d in SKIP_DIRS or rd == "apg" or rd.startswith("apg/"):
+                        continue
+                    if d.startswith(".") and not any(_include_could_enter(g, rd) for g in target.include):
+                        continue
+                    if ignored(rd + "/") or ignored(rd):
+                        continue
+                    keep.append(d)
+                dirnames[:] = keep
+                cands.extend(Path(dirpath) / f for f in filenames)
+        else:
+            continue
+        for p in cands:
+            rel = p.relative_to(root).as_posix()
+            if rel == "apg" or rel.startswith("apg/"):
+                continue
+            if not target.admits(rel) or any(matches_glob(g, rel) for g in excludes):
+                continue
+            if ignored(rel):
+                continue
+            out.add(rel)
+    return sorted(out)
+
+
+def _include_could_enter(glob: str, reldir: str) -> bool:
+    return glob.startswith(reldir + "/") or glob == reldir
+
+
+def content_key(root: Path, files: list[str], extra: list[Path]) -> str:
+    h = hashlib.sha256()
+    for rel in files:
+        p = root / rel
+        try:
+            st = p.stat()
+        except FileNotFoundError:
+            continue
+        h.update(rel.encode() + b"\0")
+        h.update(_file_digest(p, st).encode() + b"\0")
+    for d in extra:
+        if d.is_dir():
+            for p in sorted(d.rglob("*")):
+                if p.is_file():
+                    h.update(p.relative_to(root).as_posix().encode() + b"\0" + hashlib.sha256(p.read_bytes()).digest())
+        elif d.is_file():
+            h.update(d.relative_to(root).as_posix().encode() + b"\0" + hashlib.sha256(d.read_bytes()).digest())
+    return h.hexdigest()
+
+
+_DIGESTS: dict[tuple[str, int, int], str] = {}
+
+
+def _file_digest(p: Path, st) -> str:
+    k = (str(p), st.st_size, st.st_mtime_ns)
+    d = _DIGESTS.get(k)
+    if d is None:
+        hh = hashlib.sha256()
+        with p.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                hh.update(chunk)
+        d = _DIGESTS[k] = hh.hexdigest()
+    return d
+
+
+def recorded_key(db: Path) -> str | None:
+    if not db.exists():
+        return None
+    try:
+        import ladybug as lb
+        d = lb.Database(str(db), read_only=True)
+        c = lb.Connection(d)
+        r = c.execute(f"MATCH (s:Scan {{fqn: '{SCAN_HEAD}'}}) RETURN s.content_key")
+        v = r.get_next()[0] if r.has_next() else None
+        del c, d
+        return v
+    except Exception:
+        return None
+
+
+def select_frontends(target: Target, files: list[str], fes: dict[str, Frontend], languages: list[str]) -> list[Frontend]:
+    wanted = languages or target.scanners
+    if wanted:
+        missing = [l for l in wanted if l not in fes]
+        if missing:
+            raise ValueError(f"target {target.name}: no frontend for {', '.join(missing)} "
+                             f"(available: {', '.join(sorted(fes))}; set apg/config.json `frontend_dir` for apg's code frontends)")
+        return [fes[l] for l in wanted]
+    auto = [fes[l] for l in fes if any(fes[l].wants(f) for f in files)]
+    return auto or [fes[l] for l in DEFAULT_AUTO if l in fes]
+
+
+def run_frontend(fe: Frontend, root: Path, files: list[str], excludes: list[str], log) -> tuple[list[dict], str | None]:
+    mine = [f for f in files if fe.wants(f)]
+    if not mine:
+        return [], None
+    cmd = fe.command()
+    if cmd is None:
+        return [], f"{fe.lang}: frontend not installed"
+    with tempfile.NamedTemporaryFile("w", suffix=".targets", delete=False) as tf:
+        tf.write("".join(str(root / f) + "\n" for f in mine))
+        targets = tf.name
+    try:
+        argv = [*cmd, str(root), "--id-prefix", f"{fe.lang}_", *fe.stream_args, "--targets", targets, *excludes]
+        proc = subprocess.run(argv, capture_output=True, text=True, cwd=root)
+    finally:
+        os.unlink(targets)
+    if proc.stderr.strip():
+        log(f"[{fe.lang}] {proc.stderr.strip()}")
+    if proc.returncode != 0:
+        return [], f"{fe.lang}: exit {proc.returncode}"
+    recs = []
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if line:
+            recs.append(json.loads(line))
+    return recs, None
+
+
+def authored_records(root: Path) -> list[dict]:
+    try:
+        from .layers.tree import ingest_tree
+    except ImportError:
+        return []
+    return ingest_tree(root)
+
+
+def transient_records(root: Path) -> list[dict]:
+    try:
+        from .specs import transient_records as tr
+    except ImportError:
+        return []
+    return tr(root)
+
+
+def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False, excludes=(),
+                languages=()) -> str:
+    t0 = time.time()
+    base = gitrepo.toplevel(root)
+    if base != root.resolve():
+        base = root.resolve()  # a project worktree / nested project: identities stay project-relative
+    probe = gitrepo.IgnoreProbe(root)
+    gdir = paths.graph_dir(root, target.name)
+    db = paths.db_path(root, target.name)
+    if force and gdir.exists():
+        shutil.rmtree(gdir)
+    files = target_files(root, target, list(excludes), probe)
+    extra = [root / paths.LAYERS, root / paths.PLANS, root / paths.TRANS / "feedback"]
+    key = content_key(root, files, extra)
+    key = hashlib.sha256((key + json.dumps(cfg.raw, sort_keys=True) + target.name).encode()).hexdigest()
+    if not force and recorded_key(db) == key:
+        return f"target {target.name}: up to date ({len(files)} files) -> {paths.rel(root, db)}"
+
+    fes = all_frontends(cfg.frontend_dir)
+    chosen = select_frontends(target, files, fes, list(languages))
+    logp = root / LOG
+    logp.parent.mkdir(parents=True, exist_ok=True)
+    logs: list[str] = []
+    failures: list[str] = []
+    repo = gitrepo.open_repo(root)
+    meta = {"type": "scan_meta", "scanned_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "content_key": key, "target": target.name}
+    if repo is not None:
+        meta["git_sha"] = gitrepo.head_sha(repo)
+        meta["git_clean"] = gitrepo.is_clean(repo)
+    records: list[dict] = [meta]
+    for fe in chosen:
+        recs, err = run_frontend(fe, root, files, list(excludes), logs.append)
+        if err:
+            failures.append(err)
+            continue
+        if recs:
+            records.append({"type": "lang_switch", "language": fe.lang})
+            records.extend(recs)
+    records.extend(authored_records(root))
+    records.extend(transient_records(root))
+    g, rep = ingest(records, IngestOptions(base=base, config=cfg, is_ignored=probe, target_admits=target.admits))
+    _validate_layers(root, g)
+    counts = build_db(g, db)
+    if logs:
+        with logp.open("a") as fh:
+            fh.write("\n".join(logs) + "\n")
+    summary = ", ".join(f"{counts[k]} {k}" for k in ("Asset", "Object", "Mesh", "File", "Function", "Struct",
+                                                      "Agent", "Requirement", "Component", "Task")
+                        if counts.get(k))
+    line = (f"target {target.name}: scanned {len(files)} files with {', '.join(f.lang for f in chosen) or 'no frontends'}"
+            f" -> {summary or 'empty graph'} in {time.time() - t0:.1f}s -> {paths.rel(root, db)}")
+    if failures:
+        raise PartialGraph(f"{line}\npartial graph: {'; '.join(failures)} (see {LOG})")
+    return line
+
+
+def _validate_layers(root: Path, g) -> None:
+    try:
+        from .layers.code_refs import validate_code_refs
+    except ImportError:
+        return
+    validate_code_refs(root, g)
+
+
+def cmd_scan(root: Path, targets: list[str | None] | None = None, all_targets: bool = False, force: bool = False,
+             exclude=(), language=()):
+    version_gate.require_layout_version(root, "re-run `apg3d scan`")
+    from . import session
+    if session.is_live(root):
+        raise RuntimeError("refused: a session is live (apg3d session status); save or abort it before scanning")
+    cfg = ApgConfig.load(root)
+    chosen = cfg.targets if all_targets else [cfg.target(t) for t in (targets or [None])]
+    with scan_lock(root):
+        for t in chosen:
+            yield scan_target(root, cfg, t, force=force, excludes=exclude, languages=language)
