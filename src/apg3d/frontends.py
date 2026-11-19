@@ -24,6 +24,7 @@ class Frontend:
     match: Callable[[str], bool] | None = None  # custom path predicate (overrides exts)
     stream_args: list[str] = field(default_factory=list)
     per_file: bool = False  # self-contained per-file record groups -> fact-cacheable
+    id_prefix: str | None = None  # opaque-id prefix (default `<lang>_`)
 
     def wants(self, relpath: str) -> bool:
         if self.match is not None:
@@ -40,26 +41,22 @@ def builtin_frontends() -> dict[str, Frontend]:
         "3mf": Frontend("3mf", (".3mf",), _py("threemf"), per_file=True),
         "blend": Frontend("blend", (".blend",), _py("blend"), per_file=True),
     }
-    try:
-        from .scanners import agents, structural  # noqa: F401  (phase 9)
-        fes["agent"] = Frontend("agent", (".md",), _py("agents"),
-                                match=lambda p: p.startswith(".opencode/agents/") and p.endswith(".md"))
-        for sid, exts in structural.STREAMS.items():
-            fes[sid] = Frontend(sid, exts, _py("structural"), match=structural.matcher(sid),
-                                stream_args=["--stream", sid])
-    except ImportError:
-        pass
+    from .scanners import structural
+    fes["agent"] = Frontend("agent", (".md",), _py("agents"), match=is_agent_definition)
+    for sid, exts in structural.STREAMS.items():
+        fes[sid] = Frontend(sid, exts, _py("structural"), match=structural.matcher(sid), stream_args=["--stream", sid])
     return fes
 
 
+def is_agent_definition(rel: str) -> bool:
+    return rel.startswith(".opencode/agents/") and rel.endswith(".md") and rel.count("/") == 2
+
+
 def all_frontends(frontend_dir: str | None) -> dict[str, Frontend]:
+    from .external import external_frontends
     fes = builtin_frontends()
-    try:
-        from .external import external_frontends
-        for lang, fe in external_frontends(frontend_dir).items():
-            fes.setdefault(lang, fe)
-    except ImportError:
-        pass
+    for lang, fe in external_frontends(frontend_dir).items():
+        fes.setdefault(lang, fe)
     return fes
 
 

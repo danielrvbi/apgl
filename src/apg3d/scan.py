@@ -163,8 +163,13 @@ def select_frontends(target: Target, files: list[str], fes: dict[str, Frontend],
             raise ValueError(f"target {target.name}: no frontend for {', '.join(missing)} "
                              f"(available: {', '.join(sorted(fes))}; set apg/config.json `frontend_dir` for apg's code frontends)")
         return [fes[l] for l in wanted]
-    auto = [fes[l] for l in fes if any(fes[l].wants(f) for f in files)]
+    auto = [fes[l] for l in fes if l != "agent" and any(fes[l].wants(f) for f in files)]
     return auto or [fes[l] for l in DEFAULT_AUTO if l in fes]
+
+
+def agent_files(root: Path) -> list[str]:
+    d = root / ".opencode" / "agents"
+    return sorted(f".opencode/agents/{p.name}" for p in d.glob("*.md")) if d.is_dir() else []
 
 
 def _spawn(fe: Frontend, root: Path, mine: list[str], excludes: list[str], log, extra: list[str] = ()) -> tuple[list[dict], str | None]:
@@ -175,7 +180,8 @@ def _spawn(fe: Frontend, root: Path, mine: list[str], excludes: list[str], log, 
         tf.write("".join(str(root / f) + "\n" for f in mine))
         targets = tf.name
     try:
-        argv = [*cmd, str(root), "--id-prefix", f"{fe.lang}_", *fe.stream_args, "--targets", targets, *extra, *excludes]
+        argv = [*cmd, str(root), "--id-prefix", fe.id_prefix or f"{fe.lang}_", *fe.stream_args, "--targets", targets,
+                *extra, *excludes]
         proc = subprocess.run(argv, capture_output=True, text=True, cwd=root)
     finally:
         os.unlink(targets)
@@ -254,7 +260,11 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
     if force and gdir.exists():
         shutil.rmtree(gdir)
     files = target_files(root, target, list(excludes), probe)
-    extra = [root / paths.LAYERS, root / paths.PLANS, root / paths.TRANS / "feedback"]
+    # Agent definitions join every target (the plan's assigned-to edges land on them), as apg appends `agent`.
+    agents = [a for a in agent_files(root) if a not in files]
+    files = sorted(set(files) | set(agents))
+    extra = [root / paths.LAYERS, root / paths.PLANS] + [root / paths.TRANS / l for l in
+                                                         ("requirements", "domain", "solution", "implementation", "global")]
     key = content_key(root, files, extra)
     key = hashlib.sha256((key + json.dumps(cfg.raw, sort_keys=True) + target.name).encode()).hexdigest()
     if not force and recorded_key(db) == key:
@@ -262,7 +272,10 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
         return f"target {target.name}: up to date ({len(files)} files) -> {paths.rel(root, db)}"
 
     fes = all_frontends(cfg.frontend_dir)
-    chosen = select_frontends(target, files, fes, list(languages))
+    chosen = select_frontends(target, [f for f in files if f not in agents], fes, list(languages))
+    if agents and "agent" not in [f.lang for f in chosen]:
+        chosen.append(fes["agent"])
+    admits = lambda p: target.admits(p) or p in agents
     logp = root / LOG
     logp.parent.mkdir(parents=True, exist_ok=True)
     logs: list[str] = []
@@ -285,7 +298,7 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
             records.extend(recs)
     records.extend(authored_records(root))
     records.extend(transient_records(root))
-    g, rep = ingest(records, IngestOptions(base=base, config=cfg, is_ignored=probe, target_admits=target.admits))
+    g, rep = ingest(records, IngestOptions(base=base, config=cfg, is_ignored=probe, target_admits=admits))
     _validate_layers(root, g, target.name)
     counts = build_db(g, db)
     if logs:
