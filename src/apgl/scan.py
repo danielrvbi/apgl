@@ -172,7 +172,8 @@ def agent_files(root: Path) -> list[str]:
     return sorted(f".opencode/agents/{p.name}" for p in d.glob("*.md")) if d.is_dir() else []
 
 
-def _spawn(fe: Frontend, root: Path, mine: list[str], excludes: list[str], log, extra: list[str] = ()) -> tuple[list[dict], str | None]:
+def _spawn(fe: Frontend, root: Path, mine: list[str], excludes: list[str], log, extra: list[str] = (),
+           target: str | None = None) -> tuple[list[dict], str | None]:
     cmd = fe.command()
     if cmd is None:
         return [], f"{fe.lang}: frontend not installed"
@@ -182,7 +183,8 @@ def _spawn(fe: Frontend, root: Path, mine: list[str], excludes: list[str], log, 
     try:
         argv = [*cmd, str(root), "--id-prefix", fe.id_prefix or f"{fe.lang}_", *fe.stream_args, "--targets", targets,
                 *extra, *excludes]
-        proc = subprocess.run(argv, capture_output=True, text=True, cwd=root)
+        env = {**os.environ, "APGL_TARGET": target} if target else None  # per-target scanner options
+        proc = subprocess.run(argv, capture_output=True, text=True, cwd=root, env=env)
     finally:
         os.unlink(targets)
     if proc.stderr.strip():
@@ -193,14 +195,14 @@ def _spawn(fe: Frontend, root: Path, mine: list[str], excludes: list[str], log, 
 
 
 def run_frontend(fe: Frontend, root: Path, files: list[str], excludes: list[str], log,
-                 stats: dict | None = None) -> tuple[list[dict], str | None]:
+                 stats: dict | None = None, target: str | None = None) -> tuple[list[dict], str | None]:
     from . import incremental as inc
     mine = [f for f in files if fe.wants(f)]
     if not mine:
         return [], None
     if not fe.per_file:
         extra = ["--cache-dir", str(inc.facts_root(root) / fe.lang), "--cache-key", inc.cache_key(fe.lang)]
-        return _spawn(fe, root, mine, excludes, log, extra if not fe.builtin else [])
+        return _spawn(fe, root, mine, excludes, log, extra if not fe.builtin else [], target=target)
     store = inc.FactStore(root, fe.lang)
     digests = {f: inc.file_digest(root / f) for f in mine}
     groups: dict[str, list[dict]] = {}
@@ -212,7 +214,7 @@ def run_frontend(fe: Frontend, root: Path, files: list[str], excludes: list[str]
         else:
             groups[f] = hit
     if misses:
-        recs, err = _spawn(fe, root, misses, excludes, log)
+        recs, err = _spawn(fe, root, misses, excludes, log, target=target)
         if err:
             return [], err
         by_path = inc.split_by_asset(recs)
@@ -289,7 +291,7 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
     records: list[dict] = [meta]
     stats: dict = {}
     for fe in chosen:
-        recs, err = run_frontend(fe, root, files, list(excludes), logs.append, stats)
+        recs, err = run_frontend(fe, root, files, list(excludes), logs.append, stats, target=target.name)
         if err:
             failures.append(err)
             continue

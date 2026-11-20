@@ -16,7 +16,7 @@ from pathlib import Path
 
 CODE_READ = ["apg_query", "apg_find_symbol", "apg_modules", "apg_module_files", "apg_module_structs", "apg_file_units",
              "apg_file_path", "apg_methods", "apg_struct", "apg_callers", "apg_callees", "apg_uses", "apg_unresolved",
-             "apg_hunk"]
+             "apg_hunk", "apg_json"]
 THREED_READ = ["apg_targets", "apg_assets", "apg_asset", "apg_objects", "apg_object", "apg_print_profile"]
 READ = CODE_READ + THREED_READ
 PLAN_READ = ["apg_plan", "apg_plan_phases", "apg_plan_tasks"]

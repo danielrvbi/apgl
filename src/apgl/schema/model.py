@@ -22,7 +22,7 @@ NODE_TABLES: dict[str, list[tuple[str, str]]] = {
     "Language": [],
     "Scan": [("git_sha", "STRING"), ("git_clean", "STRING"), ("content_key", "STRING"), ("scanned_at", "STRING"),
              ("target", "STRING")],
-    "Struct": LOC_COLS,
+    "Struct": LOC_COLS + [("properties", "STRING")],  # e.g. JSON node type/value/pointer
     "Function": LOC_COLS + [("params", "STRING")],
     "File": [("start_line", "INT64"), ("end_line", "INT64"), ("code_type", "STRING"), ("status", "STRING")],
     "UnresolvedTarget": [("category", "STRING")],

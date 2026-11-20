@@ -228,7 +228,8 @@ def ingest(records: Iterable[dict], opts: IngestOptions, prune: bool = True) -> 
                 continue
             g.add_node(fqn, "Struct", path=ident, start=r.get("start", 0), end=r.get("end", 0),
                        start_line=r.get("start_line", 0), end_line=r.get("end_line", 0),
-                       code_type=classify_code_type(ident, fqn, lang, cfg), status=None)
+                       code_type=classify_code_type(ident, fqn, lang, cfg), status=None,
+                       properties=_props(r.get("properties")))
         elif t == "function":
             declared.add(r["id"])
             funcs.append({

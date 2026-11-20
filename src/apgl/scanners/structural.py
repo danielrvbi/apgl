@@ -10,7 +10,6 @@ Code and 3D files are never claimed here; `misc` is the residual stream.
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from pathlib import Path
@@ -41,7 +40,7 @@ def stream_for_path(rel: str) -> str | None:
     if low in (".editorconfig", ".gitconfig", ".env") or low.startswith(".env."):
         return "ini"
     return {"md": "md", "markdown": "md", "sh": "sh", "bash": "sh", "zsh": "sh", "ksh": "sh", "yaml": "yaml",
-            "yml": "yaml", "json": "json", "toml": "toml", "xml": "xml", "csproj": "xml", "props": "xml",
+            "yml": "yaml", "json": "json", "jsonc": "json", "toml": "toml", "xml": "xml", "csproj": "xml", "props": "xml",
             "targets": "xml", "config": "xml", "resx": "xml", "sln": "sln", "ini": "ini", "cfg": "ini",
             "conf": "ini", "properties": "ini", "env": "ini"}.get(ext or "", "misc")
 
@@ -72,17 +71,6 @@ def sections(stream: str, text: str) -> list[tuple[int, str, int, int]]:
             e = next((h[2] - 1 for h in heads[j + 1:] if h[0] <= lvl), n)
             out.append((lvl, name, s, e))
         return out
-    if stream == "json":
-        try:
-            d = json.loads(text)
-        except json.JSONDecodeError:
-            return []
-        if isinstance(d, dict):
-            for k in d:
-                m = re.search(r'"%s"\s*:' % re.escape(k), text)
-                s = _line_of(text, m.start()) if m else 1
-                out.append((1, k, s, s))
-        return _close(out, n)
     pat = {
         "yaml": r"^([A-Za-z0-9_.\-\"']+)\s*:",
         "toml": r"^\[\[?([^\]]+)\]\]?\s*$|^([A-Za-z0-9_\-]+)\s*=",
@@ -116,6 +104,54 @@ def _close(out, n):
     return res
 
 
+JSON_MAX_BYTES = 50_000_000
+
+
+def json_options(root: Path) -> dict:
+    """apg/config.json `structural.json`, overlaid with the scanned target's `json` block
+    (the target name arrives as APGL_TARGET from `apgl scan`)."""
+    from .. import paths
+    from ..config import ApgConfig
+    try:
+        raw = ApgConfig.load(paths.find_root(root)).raw
+    except Exception:
+        return {}
+    opts = dict((raw.get("structural") or {}).get("json") or {})
+    target = paths.env("TARGET")
+    for t in raw.get("targets") or []:
+        if t.get("name") == target:
+            opts.update(t.get("json") or {})
+    return opts
+
+
+def emit_json(emit: Emitter, rel: str, text: str | None, opts: dict) -> None:
+    from ..config import matches_glob
+    from .jsontree import DEFAULTS, JsonError, parse, walk
+    if text is None:
+        print(f"json: {rel}: larger than {JSON_MAX_BYTES} bytes — file node only", file=sys.stderr)
+        return
+    o = {**DEFAULTS, **opts}
+    name = rel.rsplit("/", 1)[-1]
+    if any(matches_glob(g, rel) or matches_glob(g, name) for g in o["shallow"]):
+        o["max_depth"] = 1
+    try:
+        tree = parse(text)
+    except JsonError as e:
+        print(f"json: {rel}: {e} — file node only", file=sys.stderr)
+        return
+    nodes, budget_hit = walk(tree, rel, o)
+    if budget_hit:
+        print(f"json: {rel}: node budget reached ({o['max_nodes']}) — truncated", file=sys.stderr)
+    ids: list[str] = []
+    for n in nodes:
+        rid = emit.id("s")
+        ids.append(rid)
+        emit({"type": "struct", "id": rid, "parent": n.scope, "name": n.name, "path": rel, "start": 0, "end": 0,
+              "start_line": n.start, "end_line": n.end, "properties": n.props})
+        if n.parent is not None:
+            emit({"type": "contains", "from": ids[n.parent], "to": rid})
+
+
 def main(argv=None) -> int:
     a = parse_args(argv)
     sid = a.stream or "misc"
@@ -139,9 +175,19 @@ def main(argv=None) -> int:
         if d:
             parent = d.rsplit("/", 1)[0] if "/" in d else ""
             emit({"type": "contains", "from": parent, "to": d})
+    jopts = json_options(root) if sid == "json" else {}
     for p in files:
         rel = p.resolve().relative_to(root).as_posix()
         d = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        if sid == "json":
+            try:
+                text = p.read_text(errors="replace") if p.stat().st_size <= JSON_MAX_BYTES else None
+            except OSError:
+                text = None
+            emit({"type": "file", "path": rel, "parent": d, "start_line": 1,
+                  "end_line": max(1, len(text.splitlines())) if text else 1})
+            emit_json(emit, rel, text, jopts)
+            continue
         try:
             text = p.read_text(errors="replace") if p.stat().st_size < 4_000_000 else ""
         except OSError:

@@ -119,6 +119,30 @@ Agents (`.opencode/agents/`): `codebase-navigator` (primary), `spec-writer`, `sp
 `threemf-implementer` with `apg_agent_scaffold` (deny-by-default, worktree-rooted grants over the
 target roots). Permissions are generated from one table in `src/apgl/agents.py`.
 
+## JSON configs (structural `json` stream)
+
+`.json` / `.jsonc` files in a target that scans `json` become a depth-limited tree (exact lines, JSONC
+comments and trailing commas accepted). Objects are nodes; scalars are leaves carrying their `value`;
+lists of scalars, of lists, or mixed lists are **one leaf** carrying `items`; lists of objects expand
+one node per element, named by the first `id`/`name`/`key` field (`filaments[name=PETG]`) else by
+index (`moves[0]`). Every node's `properties` holds its RFC 6901 `pointer` and `type`;
+`truncated: true` marks where a limit stopped the graph.
+
+```json
+{"key": [1, 2, 3]}   →   json.cfg/a.json.key   {pointer:"/key", type:"array", length:3, items:[1,2,3]}
+```
+
+Knobs (global `structural.json`, overridable per target with a `json` block):
+
+```json
+"structural": {"json": {"max_depth": 3, "arrays": "auto|leaf|index", "max_array_items": 50,
+                        "array_key": ["id", "name", "key"], "values": "scalars|none",
+                        "max_value_chars": 200, "max_nodes": 5000,
+                        "shallow": ["package-lock.json", "*.lock.json", "composer.lock"]}}
+```
+
+`apg_json {path, prefix?}` lists a file's nodes with pointers, lines and values.
+
 ## Re-using apg's code frontends
 
 Set `frontend_dir` (or `APGL_FRONTEND_DIR`) to a directory holding apg's built artifacts
@@ -131,7 +155,7 @@ and the ingestor renders apg-identical FQNs (verified with apg's `tsfrontend` on
 
 ```bash
 uv sync
-uv run pytest -q                                  # 41 tests: unit, int, e2e (real ladybug, git, Blender)
+uv run pytest -q                                  # 53 tests: unit, int, e2e (real ladybug, git, Blender)
 APGL_TEST_FRONTEND_DIR=/path/to/frontends uv run pytest tests/test_frontends.py   # + apg tsfrontend re-use
 ```
 
@@ -148,8 +172,9 @@ the merge-base delta), reviews, the version gate, the agent workflow. Deliberate
   built target graph immediately, so reads see them without the socket.
 - **Incremental scans** reuse per-file facts (3D) and frontends' native caches (code) but re-ingest the
   whole target graph (no splice/impact-set partial DB update) — target graphs are small by design.
-- **Structural scanner** is a compact port: sections for Markdown headings, top-level JSON/YAML/TOML
-  keys, INI tables, shell functions, Make targets, Dockerfile stages, XML children.
+- **Structural scanner** is a compact port: sections for Markdown headings, top-level YAML/TOML
+  keys, INI tables, shell functions, Make targets, Dockerfile stages, XML children; JSON gets the full
+  depth-limited tree described above.
 - **Code frontends are not bundled**; they are re-used from an apg build. Only `tsfrontend` was
   exercised here (no cargo/go toolchain on the build machine); the others share the same contract.
 - **3MF**: core + production + materials (base/color groups) + Bambu/Prusa configs are parsed; other

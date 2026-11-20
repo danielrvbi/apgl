@@ -89,6 +89,7 @@ is not a node variable; `round(x, 0)` takes two arguments; backtick reserved wor
 | Everything in one file | `apg_asset {path}` |
 | One object (mesh, modifiers, materials, parent, build, spec) | `apg_object {fqn}` |
 | Slicer settings | `apg_print_profile {path, key?}` |
+| A JSON/JSONC config's keys, lists and values (pointer + lines) | `apg_json {path, prefix?}` |
 | Is it printable right now | `apg_mesh_check {file}` |
 | What spec claims this part | `apg_query "MATCH (c:Component)-[:SpecImplementedBy]->(o {fqn:'…'}) RETURN c.fqn, c.body"` |
 | Anything else | `apg_query` |

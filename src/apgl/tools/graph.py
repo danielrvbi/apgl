@@ -307,3 +307,36 @@ def apg_print_profile(c: Call):
             out.append(json.dumps({"fqn": r[0], "layer_height": r[1], "infill": r[2], "printer": r[3], "filament": r[4],
                                    "settings": settings}, indent=2))
     return "\n".join(out)
+
+
+# ------------------------------------------------------------------ JSON tool
+
+@tool("apg_json", "A JSON/JSONC file's graphed tree in line order: each node's FQN, lines, JSON pointer, type and value "
+      "(scalars) or items (scalar/nested lists); `truncated` marks where depth/item/budget limits stopped the graph "
+      "(read those lines directly). Depth and list handling come from apg/config.json `structural.json`.",
+      {"path": s("JSON file path (absolute or repo-relative)", True),
+       "prefix": s("only nodes whose JSON pointer starts with this, e.g. /printer"), "target": TARGET})
+def apg_json(c: Call):
+    import json
+    _, rows = query(c.root, "MATCH (s:Struct) WHERE s.path = $p AND s.fqn STARTS WITH 'json.' "
+                            "RETURN s.fqn, s.start_line, s.end_line, s.properties ORDER BY s.start_line, s.fqn",
+                    c.get("target"), {"p": stored_path(c, c.need("path"))})
+    if not rows:
+        return "no JSON nodes for that file in this target (is it included, and does the target scan `json`?)"
+    out = ["fqn,lines,pointer,type,value"]
+    for fqn, start, end, props in rows:
+        p = json.loads(props or "{}")
+        if c.get("prefix") and not p.get("pointer", "").startswith(c.get("prefix")):
+            continue
+        if "items" in p:
+            v = json.dumps(p["items"]) + (" …" if p.get("items_truncated") else "")
+        elif "value" in p:
+            v = json.dumps(p["value"])
+        elif p.get("type") == "object":
+            v = f"{p.get('children', 0)} children"
+        else:
+            v = f"{p.get('length', 0)} items"
+        if p.get("truncated"):
+            v += f" (truncated{', graphed ' + str(p['graphed']) if 'graphed' in p else ''})"
+        out.append(f"{fqn},{start}-{end},{p.get('pointer', '')},{p.get('type', '')},{v}")
+    return "\n".join(out)
