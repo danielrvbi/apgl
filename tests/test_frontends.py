@@ -12,8 +12,8 @@ sys.path.insert(0, str(REPO / "testdata"))
 import make_3mf  # noqa: E402
 
 pytestmark = pytest.mark.e2e
-APG_FE = os.environ.get("APG3D_TEST_FRONTEND_DIR")
-APG_TS = Path(os.environ.get("APG3D_TEST_APG_REPO", "/Users/danielrvbi/Developer/apgapg/apg")) / "testdata/ts"
+APG_FE = os.environ.get("APGL_TEST_FRONTEND_DIR")
+APG_TS = Path(os.environ.get("APGL_TEST_APG_REPO", "/Users/danielrvbi/Developer/apgapg/apg")) / "testdata/ts"
 
 
 def q(root, cy, target=None):
@@ -51,7 +51,7 @@ def test_structural_streams_auto(project):
 
 
 @pytest.mark.skipif(not (APG_FE and (Path(APG_FE) / "tsfrontend/scanner.mjs").exists() and APG_TS.exists()),
-                    reason="set APG3D_TEST_FRONTEND_DIR to a dir with apg's built tsfrontend/")
+                    reason="set APGL_TEST_FRONTEND_DIR to a dir with apg's built tsfrontend/")
 def test_reuses_apg_ts_frontend(project):
     for p in APG_TS.iterdir():
         dst = project / p.name

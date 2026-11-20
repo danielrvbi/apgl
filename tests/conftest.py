@@ -17,7 +17,7 @@ def git(cwd: Path, *args: str) -> str:
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """An empty fake HOME: every test asserts apg3d never writes into it."""
+    """An empty fake HOME: every test asserts apgl never writes into it."""
     h = tmp_path / "home"
     h.mkdir()
     monkeypatch.setenv("HOME", str(h))
@@ -26,7 +26,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_COMMITTER_NAME", "t")
     monkeypatch.setenv("GIT_COMMITTER_EMAIL", "t@t")
     yield h
-    assert list(h.iterdir()) == [], f"apg3d wrote into HOME: {list(h.rglob('*'))}"
+    assert list(h.iterdir()) == [], f"apgl wrote into HOME: {list(h.rglob('*'))}"
 
 
 @pytest.fixture
@@ -40,8 +40,8 @@ def repo(tmp_path, home):
 
 @pytest.fixture
 def project(repo):
-    """An initialised apg3d project whose default `models` target covers models/**."""
-    from apg3d import install
+    """An initialised apgl project whose default `models` target covers models/**."""
+    from apgl import install
     install.init(repo, log=lambda *_: None)
     return repo
 
@@ -55,12 +55,12 @@ def set_targets(root: Path, targets: list[dict], default: str | None = None):
 
 
 def cli(root: Path, *args: str, input: str | None = None, check: bool = True):
-    """Runs the apg3d CLI in-process with cwd=root; returns (rc, stdout, stderr)."""
+    """Runs the apgl CLI in-process with cwd=root; returns (rc, stdout, stderr)."""
     import contextlib
     import io
     import sys
 
-    from apg3d.cli import main
+    from apgl.cli import main
 
     out, err = io.StringIO(), io.StringIO()
     old = os.getcwd()
@@ -75,5 +75,5 @@ def cli(root: Path, *args: str, input: str | None = None, check: bool = True):
         os.chdir(old)
         sys.stdin = old_stdin
     if check and rc != 0:
-        raise AssertionError(f"apg3d {' '.join(args)} -> {rc}\nstdout:{out.getvalue()}\nstderr:{err.getvalue()}")
+        raise AssertionError(f"apgl {' '.join(args)} -> {rc}\nstdout:{out.getvalue()}\nstderr:{err.getvalue()}")
     return rc, out.getvalue(), err.getvalue()

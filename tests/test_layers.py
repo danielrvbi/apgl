@@ -3,9 +3,9 @@ import sys
 
 import pytest
 
-from apg3d.layers.node_file import load_all
-from apg3d.layers.validate import ModelError, validate_edge
-from apg3d.spec_lint import lint, wording_warning
+from apgl.layers.node_file import load_all
+from apgl.layers.validate import ModelError, validate_edge
+from apgl.spec_lint import lint, wording_warning
 from conftest import REPO, cli, git
 
 sys.path.insert(0, str(REPO / "testdata"))
@@ -21,7 +21,7 @@ def mutable(project):
     d["allow_main_mutations"] = True
     p.write_text(json.dumps(d, indent=2))
     git(project, "add", "-A")
-    git(project, "commit", "-q", "-m", "init apg3d")
+    git(project, "commit", "-q", "-m", "init apgl")
     make_3mf.simple_cube(project / "models/cube.3mf")
     cli(project, "scan")
     return project
@@ -105,8 +105,8 @@ def test_spec_drift_detected(mutable):
         cli(mutable, *args)
     cli(mutable, "session", "save")
     cli(mutable, "session", "end")
-    from apg3d.threed import edit_3mf as E
-    from apg3d.threed.threemf_io import ThreeMF
+    from apgl.threed import edit_3mf as E
+    from apgl.threed.threemf_io import ThreeMF
     m = ThreeMF.load(mutable / "models/cube.3mf")
     E.op_rename(m, "Cube", "Block")
     m.save()

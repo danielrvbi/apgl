@@ -3,8 +3,8 @@ revision = 5
 requires-python = ">=3.12"
 
 [[package]]
-name = "apg3d"
-version = "0.1.0"
+name = "apgl"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "ladybug" },

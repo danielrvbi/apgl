@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from apg3d.config import ApgConfig
+from apgl.config import ApgConfig
 from conftest import REPO, cli, git, set_targets
 
 sys.path.insert(0, str(REPO / "testdata"))
@@ -27,7 +27,7 @@ def blend_fixture(tmp_path_factory):
     exe = blender()
     if exe is None:
         pytest.skip("no Blender")
-    from apg3d.scanners.blend import blender_env
+    from apgl.scanners.blend import blender_env
     d = tmp_path_factory.mktemp("blend")
     out = d / "bracket.blend"
     subprocess.run([exe, "-b", "--factory-startup", "--python", str(REPO / "testdata/make_blend.py"), "--", str(out)],

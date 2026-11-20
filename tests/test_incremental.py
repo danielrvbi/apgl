@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from apg3d.incremental import facts_root
+from apgl.incremental import facts_root
 from conftest import REPO, cli
 
 sys.path.insert(0, str(REPO / "testdata"))

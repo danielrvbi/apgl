@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from apg3d.ingest import IngestOptions, ingest, render_function_fqns
-from apg3d.load.full import build_db
-from apg3d.query import run, to_csv
-from apg3d.schema import model
+from apgl.ingest import IngestOptions, ingest, render_function_fqns
+from apgl.load.full import build_db
+from apgl.query import run, to_csv
+from apgl.schema import model
 
 pytestmark = pytest.mark.int
 

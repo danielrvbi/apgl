@@ -6,10 +6,10 @@ import zipfile
 import numpy as np
 import pytest
 
-from apg3d.config import ApgConfig
-from apg3d.threed import edit_3mf as E
-from apg3d.threed.checks import check
-from apg3d.threed.threemf_io import ThreeMF, mesh_stats, read_stl
+from apgl.config import ApgConfig
+from apgl.threed import edit_3mf as E
+from apgl.threed.checks import check
+from apgl.threed.threemf_io import ThreeMF, mesh_stats, read_stl
 from conftest import REPO, cli
 
 sys.path.insert(0, str(REPO / "testdata"))
@@ -86,7 +86,7 @@ def test_add_object_from_stl_and_merge(tmp_path):
     rv, rt = read_stl(stl)
     assert len(rv) == 8 and len(rt) == 12
     out = tmp_path / "plate.3mf"
-    from apg3d.threed.threemf_io import new_model
+    from apgl.threed.threemf_io import new_model
     m = new_model(out)
     msg = E.op_add_object(m, "Block", stl=str(stl), translate=[50, 50, 0])
     assert "manifold=True" in msg

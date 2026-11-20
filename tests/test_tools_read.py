@@ -26,7 +26,7 @@ def scanned(project):
 
 
 def test_registry_rendered_into_kit(project):
-    spec = json.loads((project / ".opencode/lib/apg3d-tools.json").read_text())
+    spec = json.loads((project / ".opencode/lib/apgl-tools.json").read_text())
     names = {t["name"] for t in spec["tools"]}
     assert {"apg_query", "apg_assets", "apg_object", "apg_callers", "apg_scan"} <= names
     q = next(t for t in spec["tools"] if t["name"] == "apg_query")

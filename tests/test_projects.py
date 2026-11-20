@@ -16,7 +16,7 @@ pytestmark = pytest.mark.e2e
 def main_repo(project):
     make_3mf.simple_cube(project / "models/cube.3mf")
     git(project, "add", "-A")
-    git(project, "commit", "-q", "-m", "init apg3d + cube")
+    git(project, "commit", "-q", "-m", "init apgl + cube")
     cli(project, "scan")
     return project
 

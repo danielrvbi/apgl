@@ -1,7 +1,7 @@
 [project]
-name = "apg3d"
-version = "0.1.0"
-description = "Project-local program/asset graph (apg rebuild) with .blend and .3mf scanners for agentic 3D-printing workflows in opencode"
+name = "apgl"
+version = "0.2.0"
+description = "Project-local program/asset graph for opencode (an apg rebuild): code, docs, agents and 3D assets (.blend/.3mf)"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
@@ -15,14 +15,14 @@ dependencies = [
 mesh = ["trimesh>=4.4"]
 
 [project.scripts]
-apg3d = "apg3d.cli:main"
+apgl = "apgl.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/apg3d"]
+packages = ["src/apgl"]
 
 [dependency-groups]
 dev = ["pytest>=8"]
@@ -33,5 +33,5 @@ markers = [
   "unit: pure, no I/O beyond tmp dirs",
   "int: wires several modules, real DB in tmp",
   "e2e: drives the CLI end to end in a scratch git repo",
-  "blender: requires a Blender executable (APG3D_BLENDER or config)",
+  "blender: requires a Blender executable (APGL_BLENDER or config)",
 ]

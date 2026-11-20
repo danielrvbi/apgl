@@ -1,15 +1,17 @@
-# apg3d
+# apgl — apg, local
 
-A **project-local** rebuild of [apg](../apg) in Python — the program graph + opencode agent workflow —
-with first-class **3D-printing assets**: `.blend` (via headless Blender) and `.3mf` (native), so an
-opencode agent team can spec, plan, generate, edit and print-check models inside one project.
+A **project-local** rebuild of [apg](../apg) in Python: the program graph + opencode agent workflow,
+installed per project, over **targeted graphs** of whatever the project holds — code (through apg's
+own frontends), docs and configs, agent definitions, and first-class **3D assets**: `.blend` (via
+headless Blender) and `.3mf` (native), so an opencode agent team can spec, plan, generate, edit and
+print-check models next to everything else. (Formerly `apg3d`; `apgl init` migrates apg3d installs.)
 
 What changes compared to apg:
 
-| | apg | apg3d |
+| | apg | apgl |
 |---|---|---|
-| Install | Homebrew/`install.sh` binary on PATH | `uv add --dev apg3d` in the project — nothing on PATH |
-| opencode suite | `apg init` writes `~/.config/opencode/{plugins,lib,agents}` and runs `bun install` there | `apg3d init` writes only `<project>/.opencode/…`, `apg/`, an `AGENTS.md` block and `.gitignore` lines (manifest-tracked; `apg3d uninstall` reverses it) |
+| Install | Homebrew/`install.sh` binary on PATH | `uv add --dev apgl` in the project — nothing on PATH |
+| opencode suite | `apg init` writes `~/.config/opencode/{plugins,lib,agents}` and runs `bun install` there | `apgl init` writes only `<project>/.opencode/…`, `apg/`, an `AGENTS.md` block and `.gitignore` lines (manifest-tracked; `apgl uninstall` reverses it) |
 | Graph scope | the whole repo, one `apg/.trans/db.lbug` | named **targets** (include/exclude folder globs) → one graph each, `apg/.trans/graphs/<target>/db.lbug` |
 | Scanners | compiled per-language frontends | built-in `3mf`, `blend`, `agent`, structural (`md`, `json`, `yaml`, …) — and apg's own compiled frontends re-used unchanged via `frontend_dir` |
 | Tools | 38 hand-written TS plugins | one TS shim + a Python tool registry (50 tools), Cypher parameterised (`$param`) |
@@ -20,19 +22,19 @@ What changes compared to apg:
 ```bash
 cd my-print-project            # a git repo
 uv init --bare                 # if it has no pyproject.toml yet
-uv add --dev apg3d --git <this repo>   # or: uv add --dev --editable ../apg3d
-uv run apg3d init              # project-local: apg/, .opencode/, AGENTS.md block, .gitignore
-git add -A && git commit -m "apg3d"
-uv run apg3d scan              # builds the default target's graph
+uv add --dev apgl --git <this repo>   # or: uv add --dev --editable ../apgl
+uv run apgl init              # project-local: apg/, .opencode/, AGENTS.md block, .gitignore
+git add -A && git commit -m "apgl"
+uv run apgl scan              # builds the default target's graph
 opencode                       # the codebase-navigator + apg_* tools are now available here only
 ```
 
-`uv run apg3d uninstall` removes exactly what `init` wrote (locally edited kit files are kept unless
+`uv run apgl uninstall` removes exactly what `init` wrote (locally edited kit files are kept unless
 `--force`); `--purge` also removes `apg/` (your authored spec). Nothing is ever written to `$HOME` —
 Blender even gets a project-local HOME (`apg/.trans/blender-home`).
 
 Requirements: Python ≥ 3.12, git, [uv](https://docs.astral.sh/uv/), opencode 2.x, Blender (for
-`.blend`: `APG3D_BLENDER`, `apg/config.json` `blender`, PATH, or the macOS app bundle).
+`.blend`: `APGL_BLENDER`, `apg/config.json` `blender`, PATH, or the macOS app bundle).
 
 ## Targets — targeted graphs
 
@@ -57,9 +59,9 @@ Requirements: Python ≥ 3.12, git, [uv](https://docs.astral.sh/uv/), opencode 2
 - Only a target's include roots are walked; exclude globs and `.gitignore` prune them.
 - `scanners` pins the frontends; empty = auto-detect from the files in the target.
 - Agent definitions (`.opencode/agents/*.md`) join every target (plan tasks are assigned to them).
-- `uv run apg3d targets`, `apg3d scan --target prints`, `apg3d scan --all`, `apg3d query -t prints "MATCH …"`.
+- `uv run apgl targets`, `apgl scan --target prints`, `apgl scan --all`, `apgl query -t prints "MATCH …"`.
 - Rescans are incremental: unchanged targets short-circuit on a content key; unchanged `.blend`/`.3mf`
-  files replay cached facts from `<git-common-dir>/apg3d/facts` (shared across worktrees).
+  files replay cached facts from `<git-common-dir>/apgl/facts` (shared across worktrees).
 
 ## The 3D graph
 
@@ -69,7 +71,7 @@ Asset -Contains-> Scene -Contains-> Collection -Contains-> Object -Contains-> Ob
 Object -HasMesh-> Mesh      (evaluated, world space, mm: vertices, triangles, dims_x/y/z, volume, manifold, watertight)
 Object -HasModifier-> Modifier (mod_type, position, params)     Object|Mesh -UsesMaterial-> Material (color)
 BuildItem (printable, transform) -Builds-> Object;  BuildItem -OnPlate-> Plate;  Asset|Plate -ConfiguredBy-> PrintProfile
-Asset(.3mf) -DerivedFrom-> Asset(.blend)    (exports record apg3d:source)
+Asset(.3mf) -DerivedFrom-> Asset(.blend)    (exports record apgl:source)
 ```
 
 Part FQNs: `<asset>::<object name>`, `<asset>::mesh:<object>`, `<asset>::material:<name>`,
@@ -79,11 +81,11 @@ Authored spec claims parts directly: `solution.component.lid -[implemented-by]->
 ## Editing 3D files
 
 ```bash
-uv run apg3d blend new  models/case.blend --code "import bpy; bpy.ops.mesh.primitive_cube_add(size=30)"
-uv run apg3d blend run  models/case.blend fillet.py          # or --code; saved in place; JSON report with --json
-uv run apg3d blend export-3mf models/case.blend prints/case.3mf [--objects Case,Lid] [--into existing.3mf]
-uv run apg3d 3mf inspect|set-metadata|set-profile|transform|set-printable|set-material|add-object|remove-object|rename|merge …
-uv run apg3d mesh check prints/case.3mf [--bed 256,256,256] [--angle 45] [--json]
+uv run apgl blend new  models/case.blend --code "import bpy; bpy.ops.mesh.primitive_cube_add(size=30)"
+uv run apgl blend run  models/case.blend fillet.py          # or --code; saved in place; JSON report with --json
+uv run apgl blend export-3mf models/case.blend prints/case.3mf [--objects Case,Lid] [--into existing.3mf]
+uv run apgl 3mf inspect|set-metadata|set-profile|transform|set-printable|set-material|add-object|remove-object|rename|merge …
+uv run apgl mesh check prints/case.3mf [--bed 256,256,256] [--angle 45] [--json]
 ```
 
 `mesh check` reports manifold/watertight, degenerate triangles, volume, overhang share, on-bed and
@@ -92,21 +94,21 @@ fits-build-volume (from the slicer profile's printable area, a known printer mod
 
 ## Spec, plans, reviews, projects (apg's workflow, unchanged in shape)
 
-- `apg3d project start <name>` → branch + `apg/.worktrees/<name>` with main's graphs; main changes only via
-  `apg3d project merge <name>` (plan verify + merge-strength lint → merge → rebuild → cleanup).
-- `apg3d session start|save|end|abort` around `apg3d node|edge add|update|rm …` (durable node files in
+- `apgl project start <name>` → branch + `apg/.worktrees/<name>` with main's graphs; main changes only via
+  `apgl project merge <name>` (plan verify + merge-strength lint → merge → rebuild → cleanup).
+- `apgl session start|save|end|abort` around `apgl node|edge add|update|rm …` (durable node files in
   `apg/layers/<layer>/<type>/<name>.json`, both edge halves, validated by apg's edge matrix and rules;
   `save` = one commit `apg: graph mutation (…)`).
-- `apg3d plan add|update|rm <project> [phase|task|planned] …`, `done|undone` (refused until the branch is
+- `apgl plan add|update|rm <project> [phase|task|planned] …`, `done|undone` (refused until the branch is
   rescanned after the task's commit), `complete`, `render`, `verify`; planned nodes may be 3D assets/objects.
-- `apg3d review add|action|resolve|reject|list` — the open → actioned → resolved/rejected lifecycle.
-- `apg3d spec lint [--tier …]` — model rules, cardinalities, R3/R4, body budget, wording advisories.
+- `apgl review add|action|resolve|reject|list` — the open → actioned → resolved/rejected lifecycle.
+- `apgl spec lint [--tier …]` — model rules, cardinalities, R3/R4, body budget, wording advisories.
 
 ## opencode kit
 
-`.opencode/plugins/apg3d.ts` registers every tool listed in `.opencode/lib/apg3d-tools.json`
-(generated from the Python registry — `uv run apg3d tools`); each call runs the project's own
-`.venv/bin/apg3d tool <name>` (or `uv run`) with the input on stdin. Tools that write files declare
+`.opencode/plugins/apgl.ts` registers every tool listed in `.opencode/lib/apgl-tools.json`
+(generated from the Python registry — `uv run apgl tools`); each call runs the project's own
+`.venv/bin/apgl tool <name>` (or `uv run`) with the input on stdin. Tools that write files declare
 their path fields, and the shim asserts them against opencode's permission engine (`edit`) first, so
 an agent's worktree-rooted grants decide what it may touch (verified live: an implementer's write in
 `apg/.worktrees/<p>/models/` is allowed, the same write in `models/` is refused).
@@ -115,11 +117,11 @@ Agents (`.opencode/agents/`): `codebase-navigator` (primary), `spec-writer`, `sp
 `plan-writer`, `plan-review`, `implementation-phase-reviewer`, `print-reviewer`, `agent-builder`,
 `migration-agent`, `researcher`. The agent-builder renders `blend-implementer` /
 `threemf-implementer` with `apg_agent_scaffold` (deny-by-default, worktree-rooted grants over the
-target roots). Permissions are generated from one table in `src/apg3d/agents.py`.
+target roots). Permissions are generated from one table in `src/apgl/agents.py`.
 
 ## Re-using apg's code frontends
 
-Set `frontend_dir` (or `APG3D_FRONTEND_DIR`) to a directory holding apg's built artifacts
+Set `frontend_dir` (or `APGL_FRONTEND_DIR`) to a directory holding apg's built artifacts
 (`gofrontend`, `rustfrontend`, `cppfrontend`, `pyfrontend`, `cobolfrontend`, `csharpfrontend`,
 `java-classes/`, `tsfrontend/scanner.mjs`) and name the language in a target's `scanners`. They are
 spawned with apg's exact argv/JSONL contract (`--targets`, `--id-prefix`, `--cache-dir/--cache-key`),
@@ -130,7 +132,7 @@ and the ingestor renders apg-identical FQNs (verified with apg's `tsfrontend` on
 ```bash
 uv sync
 uv run pytest -q                                  # 41 tests: unit, int, e2e (real ladybug, git, Blender)
-APG3D_TEST_FRONTEND_DIR=/path/to/frontends uv run pytest tests/test_frontends.py   # + apg tsfrontend re-use
+APGL_TEST_FRONTEND_DIR=/path/to/frontends uv run pytest tests/test_frontends.py   # + apg tsfrontend re-use
 ```
 
 Blender tests skip when no Blender is found.

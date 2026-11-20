@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from apg3d import VERSION, install, paths, version_gate
-from apg3d.config import ApgConfig, Target, matches_glob
+from apgl import VERSION, install, paths, version_gate
+from apgl.config import ApgConfig, Target, matches_glob
 
 pytestmark = pytest.mark.unit
 
@@ -18,8 +18,8 @@ def test_init_writes_only_project_paths(repo):
     written = set(files(repo))
     allowed = ("apg/", ".opencode/", "AGENTS.md", ".gitignore")
     assert all(w.startswith(allowed) for w in written), written
-    assert (repo / ".opencode/plugins/apg3d.ts").exists()
-    assert (repo / ".opencode/lib/apg3d-tools.json").exists()
+    assert (repo / ".opencode/plugins/apgl.ts").exists()
+    assert (repo / ".opencode/lib/apgl-tools.json").exists()
     assert json.loads((repo / "apg/config.json").read_text())["version"] == VERSION
     gi = (repo / ".gitignore").read_text()
     assert all(e in gi for e in paths.GITIGNORE_ENTRIES)
@@ -33,8 +33,11 @@ def test_init_idempotent_and_keeps_local_edits(repo):
     again = files(repo)
     assert snap.keys() == again.keys()
     assert [p for p in snap if snap[p] != again[p]] == []
+    msgs = []
+    install.init(repo, log=msgs.append)
+    assert not any("removed stale" in m for m in msgs), msgs  # a re-init prunes nothing
 
-    lib = repo / ".opencode/lib/apg3d.ts"
+    lib = repo / ".opencode/lib/apgl.ts"
     lib.write_text("// my edit\n")
     msgs = []
     install.init(repo, log=msgs.append)
@@ -75,7 +78,7 @@ def test_version_gate_blocks(project):
     d["version"] = "9.9.0"
     p.write_text(json.dumps(d))
     with pytest.raises(version_gate.VersionBlocked, match="NEWER"):
-        version_gate.require_layout_version(project, "re-run `apg3d scan`")
+        version_gate.require_layout_version(project, "re-run `apgl scan`")
 
 
 def test_globs_and_targets():

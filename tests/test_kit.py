@@ -3,8 +3,8 @@ import re
 
 import pytest
 
-from apg3d import agents
-from apg3d.tools import load_all
+from apgl import agents
+from apgl.tools import load_all
 from conftest import cli
 
 pytestmark = pytest.mark.unit
@@ -74,7 +74,7 @@ def test_scaffold_and_fs_tools(project):
     assert "removed" in tool("apg_rm", path="models/sub/c.stl")
     assert "graph state" in tool("apg_rm", path="apg/layers/.gitkeep")
     assert "outside the project" in tool("apg_rm", path="/etc/hosts")
-    spec = json.loads((project / ".opencode/lib/apg3d-tools.json").read_text())
+    spec = json.loads((project / ".opencode/lib/apgl-tools.json").read_text())
     fs = {t["name"]: t.get("fsPaths") for t in spec["tools"]}
     assert fs["apg_mv"] == ["source", "destination"] and fs["apg_blend_run"] == ["file", "saveAs"]
     assert fs["apg_query"] is None
