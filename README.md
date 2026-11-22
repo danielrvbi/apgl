@@ -274,5 +274,5 @@ layers, sessions, plans, reviews, projects and the opencode agent suite — is a
 project-local Python package and adds the targeted graphs, the structural/JSON scanners and the optional
 `3d` bundle (CAD, Blender, 3MF). apg's compiled frontends are re-used unchanged when `frontend_dir` is set.
 
-apgl is released under the MIT License, retaining apg's original copyright notice; see [LICENSE](LICENSE).
+apgl is released under the MIT License, retaining apg's original copyright notice; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 It is an independent re-work, not an official part of or endorsed by the apg project.

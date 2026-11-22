@@ -1,0 +1,14 @@
+apgl
+Copyright (c) 2026 Daniel Rubi
+
+apgl is a derivative work: a re-working of the architecture of apg
+(https://github.com/antz29/apg), Copyright (c) 2026 John Le Drew, distributed
+under the MIT License. The architecture (graph schema, frontend contract,
+ingestion and FQN rules, authored layers, sessions, plans, reviews, projects
+and the opencode agent suite) originates in apg; apgl re-works it as a
+project-local Python package and adds targeted graphs, structural/JSON
+scanners and the optional `3d` bundle (CAD, Blender, 3MF).
+
+apg's original copyright notice is retained in LICENSE, as its license requires.
+apgl is an independent re-work and is not an official part of, or endorsed by,
+the apg project.

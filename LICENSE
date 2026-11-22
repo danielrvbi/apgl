@@ -1,12 +1,7 @@
 MIT License
 
 Copyright (c) 2026 John Le Drew
-Copyright (c) 2026 Daniel Rubi (apgl: modifications and additions)
-
-apgl is a derivative work: a re-working of the architecture of apg
-(https://github.com/antz29/apg) by John Le Drew, which is distributed under
-the MIT License. The original copyright notice above is retained as that
-license requires.
+Copyright (c) 2026 Daniel Rubi
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
