@@ -21,7 +21,7 @@ What changes compared to apg:
 | opencode suite | `apg init` writes `~/.config/opencode/{plugins,lib,agents}` and runs `bun install` there | `apgl init` writes only `<project>/.opencode/…`, `apg/`, an `AGENTS.md` block and `.gitignore` lines (manifest-tracked; `apgl uninstall` reverses it) |
 | Graph scope | the whole repo, one `apg/.trans/db.lbug` | named **targets** (include/exclude folder globs) → one graph each, `apg/.trans/graphs/<target>/db.lbug` |
 | Scanners | compiled per-language frontends | built-in `agent`, structural (`md`, `json`, `yaml`, …), with the `3d` bundle `cad`, `3mf`, `blend` — and apg's own compiled frontends re-used unchanged via `frontend_dir` |
-| Tools | 38 hand-written TS plugins | one TS shim + a Python tool registry (40 core tools, 55 with the `3d` bundle), Cypher parameterised (`$param`) |
+| Tools | 38 hand-written TS plugins | one TS shim + a Python tool registry (40 core tools, 56 with the `3d` bundle), Cypher parameterised (`$param`) |
 | Agents | 9 suite agents | the same 9 (adapted) + `print-reviewer`, and `blend-`/`threemf-implementer` templates rendered per project |
 
 ## Install into a project
@@ -46,7 +46,7 @@ uv run apgl init --bundle 3d                # sticky: later `apgl init` runs kee
 ```
 
 The bundle adds the `cad`/`3mf`/`blend` scanners (and a `models` target pinning them), the
-`apg_cad_*`/`apg_blend_*`/`apg_3mf_edit`/`apg_mesh_check` and 3D graph tools, the `print-reviewer`,
+`apg_cad_*`/`apg_blend_*`/`apg_3mf_edit`/`apg_mesh_check`/`apg_slice` and 3D graph tools, the `print-reviewer`,
 the `cad`/`blend`/`threemf` implementer templates (`apg_agent_scaffold`), the 3D sections of
 AGENTS.md and the agent prompts (`<!-- apgl:3d -->` blocks), and the `apgl cad|blend|3mf|mesh`
 commands. `apgl init --no-bundle 3d` removes them again (your files and targets stay). A config
@@ -58,7 +58,9 @@ Blender even gets a project-local HOME (`apg/.trans/blender-home`).
 
 Requirements: Python ≥ 3.12, git, [uv](https://docs.astral.sh/uv/), opencode 2.x; for the `3d` bundle
 the `apgl[3d]` extra (build123d) and Blender for `.blend` (`APGL_BLENDER`, `apg/config.json`
-`blender`, PATH, or the macOS app bundle).
+`blender`, PATH, or the macOS app bundle); optionally Bambu Studio for `apg_slice` — real filament grams and
+print time from the slicer CLI (`APGL_SLICER`, `apg/config.json` `slicer`, PATH, or the macOS app bundle; profiles
+from the app's `profiles/BBL` tree or `slicer_profiles`).
 
 ## Targets — targeted graphs
 

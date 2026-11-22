@@ -87,6 +87,42 @@ def test_build_cache_and_incremental_regeneration(tmp_path):
     assert names == ["Case"]
 
 
+def test_reexport_keeps_stamped_profile_and_material(tmp_path):
+    """A rebuild rewrites a template-less .3mf in place: the slicer profile and a material assigned in the
+    package survive; objects this source stops exporting are dropped."""
+    from apgl.threed.edit_3mf import op_set_material, op_set_profile
+
+    p = tmp_path / "case.cad.json"
+    raw = json.loads(json.dumps(CASE))
+    raw["exports"] = [{"path": "plain.3mf", "parts": ["Case", "Pin"]}]
+    p.write_text(json.dumps(raw))
+    cad_build.build(p, tmp_path)
+    out = tmp_path / "plain.3mf"
+    m = ThreeMF.load(out)
+    op_set_profile(m, {"layer_height": "0.2", "wall_loops": "3"})
+    op_set_material(m, "Pin", "PLA", "#808080")
+    m.save(out)
+
+    mod = cad_model.load(p)
+    cad_model.set_param(mod, "pin_r", "2")
+    mod.save()
+    r = cad_build.build(p, tmp_path)
+    assert r.exports == ["plain.3mf"]
+    m = ThreeMF.load(out)
+    cfg = json.loads(m.entries["Metadata/project_settings.config"])
+    assert cfg["layer_height"] in ("0.2", ["0.2"]) and cfg["wall_loops"] in ("3", ["3"])
+    names = {m.display_name(o): o for (part, _), o in m.objects.items() if part == m.root_part}
+    assert set(names) == {"Case", "Pin"} and names["Pin"].elem.get("pid") is not None
+
+    raw = json.loads(p.read_text())
+    raw["exports"] = [{"path": "plain.3mf", "parts": ["Case"]}]
+    p.write_text(json.dumps(raw))
+    cad_build.build(p, tmp_path)
+    m = ThreeMF.load(out)
+    assert {m.display_name(o) for (part, _), o in m.objects.items() if part == m.root_part} == {"Case"}
+    assert "Metadata/project_settings.config" in m.entries
+
+
 def test_script_import_and_brep_roundtrip(tmp_path):
     raw = {"format": "apgl-cad", "version": 1, "units": "mm", "params": {"t": 3},
            "parts": {"Block": {"features": [{"id": "b", "op": "box", "size": [10, 10, 10]}]},

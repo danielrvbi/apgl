@@ -3,7 +3,7 @@
 FQNs: plan `<p>/plan`, phase `<p>/plan.phase-NN`, task `<p>/plan.phase-NN.task-K`,
 note `<p>/plan.note-N`. Edges: Contains plan->phase->task, Gates phase->prereq,
 Satisfies phase->requirement, assigned-to task->agent, implements task->component,
-`<kind>_<verb>` task->target (kinds module|file|struct|function|asset|object;
+`<kind>_<verb>` task->target (kinds module|file|struct|function|asset|object|parameter;
 verbs create|modify|delete|move|rename; a move/rename destination is the `target`
 edge). Planned nodes (`planned_node`) declare implementation that does not exist
 yet; a scan that finds the real node replaces them.
@@ -88,7 +88,7 @@ class Plan:
     def task_ops(self, t: str) -> list[dict]:
         out = []
         for e in self.edges(frm=t):
-            m = re.fullmatch(r"(module|file|struct|function|asset|object)_(create|modify|delete|move|rename)", e["type"])
+            m = re.fullmatch(rf"({'|'.join(KINDS)})_({'|'.join(VERBS.values())})", e["type"])
             if m:
                 dest = next((x["to"] for x in self.edges("target", frm=t)), None) if m.group(2) in ("move", "rename") else None
                 out.append({"kind": m.group(1), "verb": m.group(2), "target": e["to"], "dest": dest})
@@ -123,7 +123,8 @@ def graph_lookup(root: Path, fqns: list[str]) -> dict[str, tuple[str, str | None
         p = paths.db_path(root, t.name)
         if not p.exists():
             continue
-        db = lb.Database(str(p), read_only=True)
+        from ..lbdb import database
+        db = database(p, read_only=True)
         c = lb.Connection(db)
         r = c.execute("MATCH (n) WHERE n.fqn IN $f RETURN n.fqn, label(n), n.status", {"f": sorted(set(fqns))})
         while r.has_next():
@@ -284,9 +285,9 @@ def _set_task_edges(pl: Plan, f: str, assigned_to, implements, operations) -> No
             v = VERBS.get(verb, verb)
             if kind not in KINDS or v not in VERBS.values():
                 raise PlanError(f"operation kind must be {KINDS} and verb {list(VERBS)}, got {kind}/{verb}")
-            if (kind, v) in seen:
-                raise PlanError(f"a task carries at most one {kind} {verb} edge")
-            seen.add((kind, v))
+            if (kind, v, target) in seen:
+                raise PlanError(f"duplicate operation: {kind} {verb} `{target}`")
+            seen.add((kind, v, target))
             lab = live.get(target)
             is_live = lab is not None and lab[1] != "planned" and lab[0] == OP_LABEL[kind]
             planned_here = any(p["fqn"] == target for p in pl.nodes("planned_node"))
@@ -295,7 +296,10 @@ def _set_task_edges(pl: Plan, f: str, assigned_to, implements, operations) -> No
             if v == "create" and not planned_here and lab is None:
                 pass  # still-absent is fine
             if v in ("modify", "delete", "move", "rename") and not is_live:
-                raise PlanError(f"{verb} `{target}`: no live scanned {OP_LABEL[kind]} at that FQN (scan first, or use creates)")
+                planned_kind = next((p["kind"] for p in pl.nodes("planned_node") if p["fqn"] == target), None)
+                if not (v in ("modify", "delete") and planned_kind == kind):
+                    raise PlanError(f"{verb} `{target}`: no live scanned {OP_LABEL[kind]} at that FQN and no planned {kind} "
+                                    "node of this plan (declare it planned, scan first, or use creates)")
             pl.recs.append({"type": f"{kind}_{v}", "from": f, "to": target})
             if v in ("move", "rename"):
                 if not o.get("dest"):
@@ -389,23 +393,37 @@ def rm(pl: Plan, what: str, ident: str, force: bool = False) -> str:
 
 # --------------------------------------------------------------------- status
 
-def done(root: Path, project: str, task: str, undo: bool = False) -> str:
+def done(root: Path, project: str, task: str | list[str], undo: bool = False) -> str:
+    """Mark one or more tasks done (or pending with `undo`). A stale branch graph is rescanned here
+    (incremental) instead of refusing; it still refuses when the tree is dirty (commit first)."""
     require_context(root, project)
-    t = norm_task(project, task)
+    tasks = [norm_task(project, x) for x in ([task] if isinstance(task, str) else task)]
+    if not tasks:
+        raise PlanError("no task given")
+    scanned: list[str] = []
     if not undo:
+        from ..git.repo import is_clean, open_repo
+        if not is_clean(open_repo(root)):
+            raise PlanError("refused: the worktree has uncommitted changes — commit the task's change first, then mark done")
         stale = graph_fresh(root)
         if stale:
-            raise PlanError(f"refused: the branch graph is stale for {', '.join(stale)} — the navigator rescans "
-                            "(apg_scan) after the task's commit, then the task is marked done")
+            from ..scan import cmd_scan
+            list(cmd_scan(root, targets=stale))
+            scanned = stale
+            still = graph_fresh(root)
+            if still:
+                raise PlanError(f"refused: the branch graph is still stale for {', '.join(still)} after a rescan")
     with specs.store_lock(root):
         pl = Plan(root, project)
-        n = pl.node("task", t)
-        if n is None:
-            raise PlanError(f"task `{t}` not found in plan `{project}`")
-        n["status"] = "pending" if undo else "done"
+        missing = [t for t in tasks if pl.node("task", t) is None]
+        if missing:
+            raise PlanError(f"task(s) not found in plan `{project}`: {', '.join(missing)}")
+        for t in tasks:
+            pl.node("task", t)["status"] = "pending" if undo else "done"
         pl.save()
     _resync(root)
-    return f"Task {'undone' if undo else 'done (assertion)'}: {t}"
+    pre = f"(rescanned {', '.join(scanned)}) " if scanned else ""
+    return pre + "\n".join(f"Task {'undone' if undo else 'done (assertion)'}: {t}" for t in tasks)
 
 
 def note(pl: Plan, task: str, body: str) -> str:

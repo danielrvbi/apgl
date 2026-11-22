@@ -298,20 +298,31 @@ def sources_of(m: ThreeMF) -> list[str]:
 
 
 def from_mesh_dump(out: str, dump: dict, source_rel: str | None, base: str | None = None,
-                   source_digest: str | None = None) -> str:
+                   source_digest: str | None = None, prune_source: bool = False) -> str:
     """Builds/updates a 3MF from a mesh dump (mm, world space): export_mesh.py
     output for Blender, `cad_build.mesh_dump` for CAD. With `base`, objects are
     replaced in (or added to) that existing package so its slicer settings,
     plates, thumbnails and other-source objects are kept. Every object records
     its source object (`apgl:source` object metadata = `<asset>::<object>`), the
     package the union of its source assets, so the graph links both levels."""
+    kept_material: dict[str, tuple[str, str]] = {}
     if base and Path(base).exists():
         m = ThreeMF.load(base)
         m.path = Path(out)
-        names = {m.display_name(o) for (part, _), o in m.objects.items() if part == m.root_part}
+        names = {m.display_name(o): o for (part, _), o in m.objects.items() if part == m.root_part}
         for ob in dump["objects"]:
             if ob["name"] in names:
+                el = names[ob["name"]].elem
+                if el.get("pid") is not None:  # a material assigned in the package survives the replacement
+                    kept_material[ob["name"]] = (el.get("pid"), el.get("pindex") or "0")
                 op_remove_object(m, ob["name"])
+        if prune_source and source_rel:  # re-export into itself: drop this source's objects it no longer exports
+            keep = {ob["name"] for ob in dump["objects"]}
+            stale = [m.display_name(o) for (part, _), o in m.objects.items() if part == m.root_part
+                     and m.display_name(o) not in keep
+                     and any((o.metadata.get(k) or "").startswith(f"{source_rel}::") for k in SOURCE_KEYS)]
+            for n in stale:
+                op_remove_object(m, n)
     else:
         m = new_model(out)
     for ob in dump["objects"]:
@@ -327,6 +338,10 @@ def from_mesh_dump(out: str, dump: dict, source_rel: str | None, base: str | Non
             set_object_metadata(m, oid, "apgl:source", src_obj)
         if ob.get("material"):
             op_set_material(m, ob["name"], ob["material"]["name"], ob["material"]["color"])
+        elif ob["name"] in kept_material:
+            el = m.objects[(m.root_part, oid)].elem
+            el.set("pid", kept_material[ob["name"]][0])
+            el.set("pindex", kept_material[ob["name"]][1])
     if source_rel:
         srcs = sources_of(m)
         if source_rel not in srcs:

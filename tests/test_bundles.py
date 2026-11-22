@@ -13,7 +13,7 @@ from conftest import cli, set_targets
 pytestmark = pytest.mark.unit
 
 THREED_TOOLS = {n for n, t in load_all().items() if t.bundle == "3d"}
-THREED_WORDS = re.compile(r"apg_(blend|3mf|cad|mesh_check|assets|asset|objects|object|print_profile|agent_scaffold)\b"
+THREED_WORDS = re.compile(r"apg_(blend|3mf|cad|mesh_check|assets|asset|objects|object|print_profile|agent_scaffold|slice)\b"
                           r"|print-reviewer|\.cad\.json|\.blend\b|apgl:3d")
 
 

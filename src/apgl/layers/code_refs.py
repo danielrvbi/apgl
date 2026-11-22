@@ -44,7 +44,8 @@ def _in_other_targets(root: Path, current: str | None, fqns: set[str]) -> tuple[
             all_built = False
             continue
         try:
-            db = lb.Database(str(p), read_only=True)
+            from ..lbdb import database
+            db = database(p, read_only=True)
             c = lb.Connection(db)
             r = c.execute("MATCH (n) WHERE n.fqn IN $f RETURN n.fqn", {"f": sorted(fqns)})
             while r.has_next():

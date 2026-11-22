@@ -32,23 +32,40 @@ stop and report; graph state only through the apg tools. Plan notes are banned.
   | `modifies` / `deletes` | a live scanned node (`apg_find_symbol`<!-- apgl:3d -->/`apg_object`/`apg_asset`<!-- /apgl:3d --> resolve it) |
   | `renames` / `moves` | the live source + `dest` |
   Kinds: module, file, struct, function<!-- apgl:3d -->, **asset**, **object**, **parameter**<!-- /apgl:3d -->.
+- A task may carry several targets for one verb (`modifies` two `.3mf` packages); `modifies`/`deletes`
+  may also name a planned node this plan declares (created by an earlier task) — no deferred edges.
 - Update with `action=update` (a supplied edge set replaces; omitted ones stay). Remove with `action=rm`.
+
+### Writing rules
+- Phases and tasks **cite** requirement and parameter FQNs (`requirements.requirement.<name>`<!-- apgl:3d -->,
+  `<asset>::param:<name>`<!-- /apgl:3d -->); they never restate the spec's numbers — a restated number is a second
+  source of truth that drifts.
+- Every step names the tool that performs it and the agent that holds that tool. Promise nothing no tool
+  does.
+- No check-only, report or statement tasks: the phase reviewers run the checks at the phase gate and the
+  navigator writes the final report.
 
 <!-- apgl:3d -->### 3D task shaping
 - Parametric CAD (`.cad.json` parameters, features, exports) → a `cad-implementer`; a dimension
   change is a `parameter` modify (`apg_cad_params` shows what it drives); derived 3MF/STEP exports
-  regenerate with the edit, so no separate re-export task — but the print check still runs.
+  regenerate with the edit and keep the package's stamped profile and materials, so neither a re-export
+  nor a re-stamp task follows.
 - `.blend` geometry/modifier work → a `blend-implementer`; `.3mf` placement, plates, materials and slicer
   settings → a `threemf-implementer`; generated code → its code implementer. One agent per task.
 - **Split, don't shoehorn:** "model the lid" (object create in the .blend) and "export to the print
   project" (asset/object modify in the .3mf) are separate tasks, ordered.
 - A `.blend` change makes its `DerivedFrom` prints stale: add the re-export task.
-- End each 3D phase with a target-less **print check** task assigned to the phase's implementer
-  (`apg_mesh_check` green on every changed print or CAD source) before the print-reviewer runs.
+- What the tools can and cannot do: `apg_cad_export` writes objects (no plate assignment); placement,
+  plates, materials and slicer keys change only through `apg_3mf_edit` (threemf implementer); filament
+  mass and print time come only from `apg_slice`; `apg_print_profile` reads the graph (after a scan).
+- No per-phase print-check task: the print-reviewer runs `apg_mesh_check` and `apg_slice` at the gate.
 <!-- /apgl:3d -->
 ### Flow
 Breakdown (skeleton only: plan, phases, satisfies, gates, planned nodes — no tasks) → structural
 review → per-phase tasks (one writer per phase) → per-phase review → holistic review → approval.
+**Small plan** (≤ 3 phases, ≤ 12 tasks): write the skeleton and every phase's tasks in this one
+dispatch; one combined review follows.
+When fixing Feedback, handle every item you were given in this dispatch and return one claim per item.
 
 ### Self-review
 `apg_spec_lint` errors block; `apg_plan_phases` shows no unsatisfied/double-satisfied requirement, no

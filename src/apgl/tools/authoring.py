@@ -19,6 +19,11 @@ def _cli(c: Call, mod: str, args: list[str]) -> str:
             rc = m.main(args, c.root)
         except SystemExit as e:
             raise ToolError(f"bad arguments: {buf.getvalue().strip()}") from e
+        except Exception as e:  # keep what the command printed (e.g. every lint `error:` line) with the failure
+            out = buf.getvalue().strip()
+            if out:
+                raise RuntimeError(f"{out}\n{e}") from e
+            raise
     out = buf.getvalue().strip()
     return out if not rc else f"{out}\n(exit {rc})"
 

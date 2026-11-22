@@ -13,6 +13,7 @@ from pathlib import Path
 import ladybug as lb
 
 from . import paths
+from .lbdb import database
 from .config import ApgConfig
 
 NO_DB = "no graph for target `{t}` yet ({p} missing). Fix: run `apgl scan --target {t}`."
@@ -26,7 +27,7 @@ def open_db(root: Path, target: str, read_only: bool = True):
     p = paths.db_path(root, target)
     if not p.exists():
         raise FileNotFoundError(NO_DB.format(t=target, p=paths.rel(root, p)))
-    db = lb.Database(str(p), read_only=read_only)
+    db = database(p, read_only=read_only)
     return db, lb.Connection(db)
 
 

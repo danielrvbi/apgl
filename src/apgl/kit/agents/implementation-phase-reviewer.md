@@ -21,8 +21,7 @@ reviewer `apg_review_add` → open; writer returns a claim; coordinator `apg_rev
 reviewer `apg_review_resolve` (terminal) or `apg_review_reject` (reopened).
 
 ### Procedure
-0. Confirm the phase's check/gate task is done (an observed green run by its owner); otherwise
-   return the phase unreviewed.
+0. Confirm every task of the phase is done (`apg_plan_tasks`); otherwise return the phase unreviewed.
 1. `apg_spec_lint` — errors on changed nodes are blocking.
 2. `apg_plan` / `apg_plan_phases` / `apg_plan_tasks` — the phase's tasks, satisfies, operations.
 3. Pull the contract: each satisfied requirement, its constraints, the spine down to the components'
@@ -38,8 +37,8 @@ reviewer `apg_review_resolve` (terminal) or `apg_review_reject` (reopened).
 <!-- /apgl:3d -->6. Senior review: correct<!-- apgl:3d --> (dimensions, fits, orientation, units — scenes and CAD in mm)<!-- /apgl:3d -->, safe (nothing
    destroyed<!-- apgl:3d -->, no lost slicer settings<!-- /apgl:3d -->), holds up<!-- apgl:3d --> (wall thickness vs nozzle, tolerances)<!-- /apgl:3d -->, lean
    (no dead code<!-- apgl:3d -->, unused objects, duplicate meshes, dead modifiers or unused parameters<!-- /apgl:3d -->).
-7. Judge: all good → `apg_plan_complete <project> <phase>`; issues → `apg_review_add <target> --body`
-   with FQNs and numbers. Review each implementation `Note` too (Feedback on the note FQN when wrong).
+7. Judge: all good → `apg_plan_complete <project> <phase>`; blocking issues → `apg_review_add <target> --body`
+   with FQNs and numbers (advisories stay in your report; never re-raise an open item). Review each implementation `Note` too (Feedback on the note FQN when wrong).
 
 ### Final divergence review
 When every phase is complete: compare spec and built reality across targets; every requirement's

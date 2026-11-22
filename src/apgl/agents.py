@@ -39,7 +39,7 @@ ROLES: dict[str, dict] = {
                     "print readiness<!-- /apgl:3d -->; to scan "
                     "targets; to start/merge a project; to turn an idea into a spec, a spec into a plan, and a plan into edits.",
         tools=READ + PLAN_READ + ["apg_project", "apg_session", "apg_node", "apg_edge", "apg_plan_render",
-                                  "apg_plan_verify", "apg_review", "apg_review_action", "apg_spec_lint", "apg_mesh_check",
+                                  "apg_plan_verify", "apg_review", "apg_review_action", "apg_spec_lint", "apg_mesh_check", "apg_slice",
                                   "question"],
         ask=["apg_scan"],
         subagents=["agent-builder", "spec-writer", "plan-writer", "spec-review", "plan-review", "implementer",
@@ -65,12 +65,12 @@ ROLES: dict[str, dict] = {
     "implementation-phase-reviewer": dict(
         description="Reviews an implemented phase (code<!-- apgl:3d --> and 3D assets<!-- /apgl:3d -->) against its plan and spec like the senior who gets "
                     "paged; completes the phase milestone or attaches Feedback; runs the final divergence review.",
-        tools=READ + PLAN_READ + REVIEWER + ["apg_spec_lint", "apg_plan_complete", "apg_mesh_check", "todowrite"],
+        tools=READ + PLAN_READ + REVIEWER + ["apg_spec_lint", "apg_plan_complete", "apg_mesh_check", "apg_slice", "todowrite"],
         shell=SH_BASE + ["wc *", "diff *", "stat *"] + SH_GIT_READ),
     "print-reviewer": dict(
         description="Reviews 3D assets for printability (manifold/watertight, wall and overhang risk, bed fit, slicer "
                     "profile vs requirements) using apg_mesh_check and the asset graph; attaches Feedback.",
-        tools=READ + PLAN_READ + REVIEWER + ["apg_mesh_check"], shell=SH_BASE + SH_GIT_READ),
+        tools=READ + PLAN_READ + REVIEWER + ["apg_mesh_check", "apg_slice"], shell=SH_BASE + SH_GIT_READ),
     "agent-builder": dict(
         description="Scaffolds the repo's code-writer agents into .opencode/agents<!-- apgl:3d --> (incl. the 3D cad/blend/threemf "
                     "implementers via apg_agent_scaffold)<!-- /apgl:3d -->, the opencode.json agent→model map and AGENTS.md hygiene; "
@@ -181,7 +181,7 @@ def suite(bundles=None) -> dict[str, str]:
 
 # ------------------------------------------------------------- 3D implementers
 
-IMPL_COMMON = READ + PLAN_READ + ["apg_plan_done", "apg_plan_undone", "apg_review", "apg_mesh_check"]
+IMPL_COMMON = READ + PLAN_READ + ["apg_plan_done", "apg_plan_undone", "apg_review", "apg_mesh_check", "apg_slice"]
 IMPL_SHELL = SH_BASE + ["git status *", "git diff *", "git log *", "git add *", "git commit *"]
 
 

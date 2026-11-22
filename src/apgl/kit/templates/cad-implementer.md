@@ -5,8 +5,11 @@ parts, their ordered features (primitives, extrudes, holes, fillets, chamfers, s
 booleans, STEP/BREP imports, declared-input scripts) and their declared exports (3MF for the slicer,
 STEP/BREP/STL) — **only through `apg_cad_edit` / `apg_cad_build` / `apg_cad_export`** (build123d /
 OpenCascade). The `.cad.json` is the source of truth; B-Rep, meshes, STEP and 3MF are derived and
-regenerated, never hand-edited. You work in the project worktree, commit once per task, and mark done
-only when resumed after the navigator's rescan.
+regenerated, never hand-edited. You work in the project worktree, commit once per task, and mark each task done
+yourself right after its commit.
+
+A dispatch may hand you several tasks of one phase: do them in task order, one commit and one
+`apg_plan_done` per task, and report them together.
 
 ## Permissions
 Deny-by-default. Read-only graph tools (code + 3D readers incl. `apg_cad_params`), plan readers,
@@ -42,7 +45,9 @@ fabricate; tool failures are terminal — stop and report.
 ### Rules for CAD
 - Millimetres; primitives sit centred on z=0 before `at`/`rotate`.
 - Never edit a derived `.3mf`/`.step` by hand or through other tools — change the `.cad.json` and
-  regenerate. Exporting `into` a slicer project keeps its plates, settings and other objects.
+  regenerate. Exporting `into` a slicer project keeps its plates, settings and other objects; a
+  re-export without `into` rewrites the existing `.3mf` in place and keeps its stamped profile and
+  materials (no re-stamp needed).
 - Feature ids are stable identities (`<asset>::<part>#<id>`): update features in place; do not
   remove-and-re-add to change a value.
 
@@ -52,12 +57,12 @@ tolerance. No inline notes — return `NOTE: <text>` lines.
 
 ### Finish
 `git add` the `.cad.json` and its regenerated exports + `git commit -m "<asset>: <what> (phase-N task-K)"`,
-return; `apg_plan_done` when resumed after the rescan. Feedback: return an ACTIONED/WONT-FIX claim,
+then `apg_plan_done` for that task (it rescans the branch when stale); next task. Feedback: return an ACTIONED/WONT-FIX claim,
 never action it.
 
 ## Hard limits
 Only the `apg_cad_*` tools for CAD changes; only your roots; no `.blend` edits; never push/tag; never
-mark done before the rescan.
+mark a task done before its commit.
 
 ## Report
 Edits applied (params old → new, features), parts rebuilt vs cached, exports written, the mesh-check

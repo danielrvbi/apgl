@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from .. import plan_cmd as P
 from .. import review_cmd as R
 from . import Call, ToolError, arr, s, tool
@@ -9,7 +11,7 @@ from . import Call, ToolError, arr, s, tool
 PROJECT = s("Plan project (required)", True)
 OPS_SCHEMA = {
     "type": "array",
-    "description": "Task operation edges: [{kind: module|file|struct|function|asset|object, verb: creates|modifies|deletes|moves|renames, "
+    "description": "Task operation edges: [{kind: module|file|struct|function|asset|object|parameter, verb: creates|modifies|deletes|moves|renames, "
                    "target: FQN (planned/absent for creates; live for the others; e.g. models/case.3mf::Case), dest: destination FQN for moves/renames}]",
     "items": {"type": "object", "properties": {"kind": {"type": "string"}, "verb": {"type": "string"},
                                                "target": {"type": "string"}, "dest": {"type": "string"}},
@@ -34,7 +36,7 @@ def _csv(v):
       "Plan mutations — strict add/update/rm (no implicit upsert). `kind`: plan (title, strategy) | phase (number, title, deliverable, "
       "prereq = phase numbers, satisfies = requirement names) | task (phaseNumber, taskNumber, title, assignedTo = exactly one "
       "agent.<file-stem> from .opencode/agents, implements = optional solution.component FQN, operations) | planned (fqn, plannedKind "
-      "module|file|struct|function|asset|object, name, parent). update edits in place (omitted edge sets untouched; a supplied set replaces); "
+      "module|file|struct|function|asset|object|parameter, name, parent). update edits in place (omitted edge sets untouched; a supplied set replaces); "
       "rm refuses while dependents exist unless force. Runs inside the project's worktree.",
       {"action": s("add | update | rm (default add)", enum=["add", "update", "rm"]), "project": PROJECT,
        "kind": s("plan | phase | task | planned (default plan)", enum=["plan", "phase", "task", "planned"]),
@@ -71,10 +73,11 @@ def apg_plan_add(c: Call):
     return _wrap(lambda: P.mutate(c.root, pr, fn))
 
 
-@tool("apg_plan_done", "Mark a plan task done — the implementer's assertion. Refused until the navigator has rescanned the branch "
-      "after the task's commit (the graph must be fresh).", {"project": PROJECT, "task": s("task FQN / plan.phase-NN.task-K / N.K", True)})
+@tool("apg_plan_done", "Mark plan task(s) done — the implementer's assertion, after the task's commit. A stale branch graph is "
+      "rescanned incrementally first; refused while the worktree has uncommitted changes.",
+      {"project": PROJECT, "task": s("task FQN / plan.phase-NN.task-K / N.K; several comma-separated", True)})
 def apg_plan_done(c: Call):
-    return _wrap(lambda: P.done(c.root, c.need("project"), c.need("task")))
+    return _wrap(lambda: P.done(c.root, c.need("project"), _csv(c.need("task"))))
 
 
 @tool("apg_plan_undone", "Flip a done task back to pending (checklist correction).", {"project": PROJECT, "task": s("task", True)})
@@ -124,27 +127,46 @@ def apg_plan_phases(c: Call):
     return P.phases_view(c.root, c.need("project"))
 
 
-@tool("apg_review_add", "Reviewer: attach open Feedback to a node (layer node, plan/phase/task, or code/3D FQN such as models/case.3mf::Case).",
+@tool("apg_review_add", "Reviewer: attach open Feedback to a node (layer node, plan/phase/task, or code/3D FQN such as models/case.3mf::Case). "
+      "Idempotent: an unresolved item with the same target and body is returned instead of a duplicate. Blocking findings only.",
       {"target": s("FQN under review", True), "body": s("the issue", True), "project": s("project (needed for layer/code targets outside its worktree)")})
 def apg_review_add(c: Call):
     return _wrap(lambda: R.add(c.root, c.need("target"), c.need("body"), c.get("project")))
 
 
-@tool("apg_review_action", "Coordinator: action feedback on the writer's ACTIONED/WONT-FIX claim (open -> actioned).",
-      {"feedback": s("feedback FQN", True), "disposition": s("fix | wont-fix", True, enum=["fix", "wont-fix"])})
+def _fbs(c: Call) -> list[str]:
+    return _csv(c.need("feedback")) or []
+
+
+@tool("apg_review_action", "Coordinator: action feedback on the writer's ACTIONED/WONT-FIX claims (open -> actioned). Batch: `feedback` "
+      "comma-separated with one `disposition`, or `items` [{feedback, disposition}] for mixed dispositions.",
+      {"feedback": s("feedback FQN(s), comma-separated"), "disposition": s("fix | wont-fix", enum=["fix", "wont-fix"]),
+       "items": {"type": "array", "description": "[{feedback, disposition: fix|wont-fix}]",
+                 "items": {"type": "object", "properties": {"feedback": {"type": "string"}, "disposition": {"type": "string"}},
+                           "required": ["feedback", "disposition"]}}})
 def apg_review_action(c: Call):
-    d = c.need("disposition")
-    return _wrap(lambda: R.transition(c.root, c.need("feedback"), "action", "fixed" if d == "fix" else "wont-fix"))
+    raw = c.get("items") or []
+    items = list(json.loads(raw) if isinstance(raw, str) else raw)
+    if c.get("feedback"):
+        items += [{"feedback": f, "disposition": c.need("disposition")} for f in _fbs(c)]
+    if not items:
+        raise ToolError("give `feedback` (+ `disposition`) or `items`")
+    for i in items:
+        if i.get("disposition") not in ("fix", "wont-fix"):
+            raise ToolError(f"disposition must be fix | wont-fix, got {i.get('disposition')!r} for {i.get('feedback')}")
+    return _wrap(lambda: R.transition_many(c.root, [(i["feedback"], "action", "fixed" if i["disposition"] == "fix" else "wont-fix")
+                                                    for i in items]))
 
 
-@tool("apg_review_resolve", "Reviewer: resolve actioned feedback (terminal).", {"feedback": s("feedback FQN", True)})
+@tool("apg_review_resolve", "Reviewer: resolve actioned feedback (terminal); several comma-separated.", {"feedback": s("feedback FQN(s)", True)})
 def apg_review_resolve(c: Call):
-    return _wrap(lambda: R.transition(c.root, c.need("feedback"), "resolve"))
+    return _wrap(lambda: R.transition_many(c.root, [(f, "resolve", None) for f in _fbs(c)]))
 
 
-@tool("apg_review_reject", "Reviewer: reject actioned feedback (back to open, disposition rejected).", {"feedback": s("feedback FQN", True)})
+@tool("apg_review_reject", "Reviewer: reject actioned feedback (back to open, disposition rejected); several comma-separated.",
+      {"feedback": s("feedback FQN(s)", True)})
 def apg_review_reject(c: Call):
-    return _wrap(lambda: R.transition(c.root, c.need("feedback"), "reject"))
+    return _wrap(lambda: R.transition_many(c.root, [(f, "reject", None) for f in _fbs(c)]))
 
 
 @tool("apg_review", "List feedback (status, disposition, target), optionally for one target.", {"target": s("only this target")})

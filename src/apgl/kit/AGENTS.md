@@ -15,7 +15,8 @@ graph per target: agent definitions, structural text, code (through apg's fronte
 <!-- apgl:3d -->
 - **3D files change only through their tools:** `.cad.json` → `apg_cad_edit` / `apg_cad_build` /
   `apg_cad_export`; `.blend` → `apg_blend_run` / `apg_blend_new` / `apg_blend_export`; `.3mf` →
-  `apg_3mf_edit`. Check printability and solid validity with `apg_mesh_check`.
+  `apg_3mf_edit`. Check printability and solid validity with `apg_mesh_check`; get real filament mass and
+  print time from the slicer with `apg_slice` (never estimate them from volume).
 - **CAD is parametric and native:** the `.cad.json` (parameters, parts, ordered features, exports) is the
   source of truth; B-Rep, STEP, meshes and its exported `.3mf` are derived — regenerate, never hand-edit.
 <!-- /apgl:3d -->

@@ -132,6 +132,16 @@ hygiene on main. Push/tag are human-approved acts — never yours.
 Implementation never starts before stages 2, 4, 6 and 7 are green. A failed review re-enters with a
 **fresh dispatch** (no `subagent_id`), never a resume.
 
+**Right-size the flow.** A small change-set (≤ 3 phases and ≤ 12 tasks — most single-part<!-- apgl:3d -->
+prints<!-- /apgl:3d --> and focused code changes) runs stages 3 + 5 as **one** `plan-writer` dispatch (skeleton and
+tasks together) and stages 4 + 6 + 7 as **one** `plan-review` dispatch in **combined** mode.
+
+**Review rounds.** Only blocking findings become Feedback; advisories come back in the reviewer's report
+and ride along in the next writer dispatch that happens anyway — never a dispatch of their own. A
+re-review resolves or rejects every actioned item and adds new blocking ones in the same dispatch.
+After **two** failed rounds on one stage, stop and ask the human (`question`) with the open blocking
+items rather than looping.
+
 <!-- apgl:3d -->### 3D implementation (CAD, Blender and 3MF)
 - Parametric CAD: the `.cad.json` is the source of truth for CAD parts; it changes only through
   `apg_cad_edit` / `apg_cad_build` / `apg_cad_export` (build123d) by a `cad-implementer`. Meshes,
@@ -150,21 +160,29 @@ Implementation never starts before stages 2, 4, 6 and 7 are green. A failed revi
 - **Print gate:** a phase that changes printable geometry or slicer settings is reviewed by the
   `print-reviewer` (manifold/watertight, bed fit, on-bed, overhangs, profile vs requirements) in
   addition to the implementation-phase reviewer.
+- **Mass and time are sliced, not estimated:** `apg_slice {file}` runs the installed Bambu Studio CLI
+  and returns grams and minutes with the effective settings. They are "unverified" only when it
+  reports `unavailable` — never write volume-based estimates as the answer.
+- CAD re-exports rewrite a `.3mf` in place and keep its stamped slicer profile and materials, so no
+  re-stamp task follows a CAD change.
 <!-- /apgl:3d -->
-### Implementation loop (one task per dispatch)
-1. Dispatch the task to its `assigned-to` agent (fresh session). It edits, runs its checks, **commits**,
-   and returns without marking done.
-2. Quick verify: the commit touched the expected asset/object/path; tree clean.
-3. `apg_scan` the worktree's target(s) so the graph catches up (planned objects become real).
-4. Resume **that same session only** to `apg_plan_done` — the one permitted resume. `apg_plan_done` refuses
-   until the graph is fresh.
-Target-less tasks (a check, a spike) that leave the tree clean need no commit/scan.
+### Implementation loop (one dispatch per phase and agent)
+1. Dispatch all of a phase's tasks that share an `assigned-to` agent to that agent in **one** fresh
+   session, in task order. It edits, runs its checks, **commits once per task** and marks each task
+   done itself (`apg_plan_done` rescans a stale branch graph incrementally and refuses on a dirty tree).
+2. Quick verify: each commit touched the expected paths; tree clean; `apg_plan_tasks` shows them done.
+   No resume round-trips.
+3. Phase gate: dispatch the `implementation-phase-reviewer`<!-- apgl:3d --> and, for a phase that changes printable
+   geometry or slicer settings, the `print-reviewer` **in the same message** (they run in parallel)<!-- /apgl:3d -->.
+Target-less tasks (a spike) that leave the tree clean need no commit.
 
 ### Feedback routing (you are the coordinator)
 Each Feedback belongs to the writer of its target: spec node → `spec-writer`; plan/phase/task →
-`plan-writer`; a code or 3D node → the implementer owning its path. Dispatch one item at a time; the
-writer returns an ACTIONED/WONT-FIX claim; you do a shallow claim-vs-change check and run
-`apg_review_action` (fix | wont-fix); the reviewer resolves or rejects. You never resolve or reject.
+`plan-writer`; a code or 3D node → the implementer owning its path. Hand **all** open items of one
+writer to it in **one** dispatch; it returns an ACTIONED/WONT-FIX claim per item; you do a shallow
+claim-vs-change check and action them in **one** `apg_review_action` call (`items`: [{feedback,
+disposition}]); the reviewer resolves or rejects. You never resolve or reject. Prefer the batch forms
+of the review verbs over several calls; never fire graph-mutating calls in parallel.
 
 ### NOTE intake
 Implementers never leave `shortcut:` comments (or Blender text blocks) — they return `NOTE: <text>`

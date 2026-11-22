@@ -131,7 +131,8 @@ def recorded_key(db: Path) -> str | None:
         return None
     try:
         import ladybug as lb
-        d = lb.Database(str(db), read_only=True)
+        from .lbdb import database
+        d = database(db, read_only=True)
         c = lb.Connection(d)
         r = c.execute(f"MATCH (s:Scan {{fqn: '{SCAN_HEAD}'}}) RETURN s.content_key")
         v = r.get_next()[0] if r.has_next() else None
@@ -148,7 +149,8 @@ def reanchor(root: Path, db: Path) -> None:
     if repo is None:
         return
     import ladybug as lb
-    d = lb.Database(str(db))
+    from .lbdb import database
+    d = database(db)
     c = lb.Connection(d)
     c.execute(f"MATCH (s:Scan {{fqn: '{SCAN_HEAD}'}}) SET s.git_sha = $sha, s.git_clean = $clean",
               {"sha": gitrepo.head_sha(repo), "clean": "true" if gitrepo.is_clean(repo) else "false"})

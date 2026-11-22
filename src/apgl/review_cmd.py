@@ -82,6 +82,9 @@ def add(root: Path, target: str, body: str, project: str | None = None) -> str:
         raise ReviewError(f"review target `{target}` does not exist in the graph (scan, or check the FQN)")
     with specs.store_lock(root):
         path, project = _route(root, target, project)
+        dup = _open_duplicate(root, target, body)
+        if dup:
+            return f"Feedback `{dup}` already open on `{target}` with this body — not added again"
         fqn = _next_id(root, project)
         recs = specs.read_jsonl(path)
         recs += [{"type": "feedback", "fqn": fqn, "body": body, "status": "open", "disposition": ""},
@@ -91,7 +94,40 @@ def add(root: Path, target: str, body: str, project: str | None = None) -> str:
     return f"Added feedback `{fqn}` on `{target}`"
 
 
-def transition(root: Path, fb: str, verb: str, disposition: str | None = None) -> str:
+def _norm(body: str) -> str:
+    return " ".join(body.lower().split())
+
+
+def _open_duplicate(root: Path, target: str, body: str) -> str | None:
+    """An unresolved feedback on the same target with the same (whitespace/case-normalised) body."""
+    want = _norm(body)
+    for _, recs in _all_feedback(root):
+        on = {e["from"] for e in recs if e["type"] == "reviews" and e["to"] == target}
+        for r in recs:
+            if r["type"] == "feedback" and r["fqn"] in on and r["status"] != "resolved" and _norm(r["body"]) == want:
+                return r["fqn"]
+    return None
+
+
+def transition_many(root: Path, items: list[tuple[str, str, str | None]]) -> str:
+    """Apply several (feedback, verb, disposition) transitions; one graph resync at the end.
+    Every item is attempted; any failure is raised after the rest were applied, naming both."""
+    if not items:
+        raise ReviewError("no feedback given")
+    ok, bad = [], []
+    for fb, verb, disp in items:
+        try:
+            ok.append(transition(root, fb, verb, disp, resync=False))
+        except ReviewError as e:
+            bad.append(str(e))
+    if ok:
+        _resync(root)
+    if bad:
+        raise ReviewError("\n".join(ok + [f"FAILED: {b}" for b in bad]))
+    return "\n".join(ok)
+
+
+def transition(root: Path, fb: str, verb: str, disposition: str | None = None, resync: bool = True) -> str:
     with specs.store_lock(root):
         path, recs, r = _find(root, fb)
         st = r["status"]
@@ -108,7 +144,8 @@ def transition(root: Path, fb: str, verb: str, disposition: str | None = None) -
                 raise ReviewError(f"`{fb}` is {st} — only actioned feedback is rejected")
             r["status"], r["disposition"] = "open", "rejected"
         specs.write_jsonl(path, recs)
-    _resync(root)
+    if resync:
+        _resync(root)
     return f"`{fb}`: {st} -> {r['status']}" + (f" ({r['disposition']})" if r.get("disposition") else "")
 
 

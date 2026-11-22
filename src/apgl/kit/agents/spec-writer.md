@@ -59,7 +59,11 @@ constraint whose layer is its scope.
    parts<!-- apgl:3d --> and assemblies, dimensions and fits, material and printer<!-- /apgl:3d -->, acceptance checks.
 3. Propose 2–3 approaches with a recommendation; get approval through the coordinator.
 4. Author tiers 1→3 and the spine; verify every `implemented-by` endpoint with `apg_find_symbol`/`apg_file_path`<!-- apgl:3d -->/`apg_object`/`apg_asset`<!-- /apgl:3d -->.
-5. Self-review: save, `apg_spec_lint` (errors block), then the spine query
+   Lay the spine scaffolding first: every requirement is `driven-by` a service and every container /
+   component `is-role` exactly one role — create the services (one per behaviour) and the roles
+   (`applies-to` container|component|both) before the requirements that need them.
+5. Self-review: save, `apg_spec_lint` (it prints every violation; the spec goes to review only
+   lint-clean), then the spine query
    `MATCH (s:Service)-[:DrivenBy]->(r:Requirement)<-[:Realises]-(c:Component)-[:SpecImplementedBy]->(x) RETURN r.fqn, c.fqn, x.fqn`.
 6. Report.
 

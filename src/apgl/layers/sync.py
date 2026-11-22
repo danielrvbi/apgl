@@ -34,7 +34,8 @@ def resync(root: Path) -> list[str]:
         p = paths.db_path(root, t.name)
         if not p.exists():
             continue
-        db = lb.Database(str(p))
+        from ..lbdb import database
+        db = database(p)
         c = lb.Connection(db)
         for label in PROJECTED:
             c.execute(f"MATCH (n:{label}) DETACH DELETE n")

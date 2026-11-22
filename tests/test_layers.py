@@ -123,6 +123,10 @@ def test_lint_cardinalities_and_wording(mutable):
     assert any("domain.service.orphan" in a for a in adv)
     assert wording_warning("The part is printed flat.") is None
     assert wording_warning("It must not warp.") is not None
+    # the tool surfaces every violation, not only the count
+    rc, out, err = cli(mutable, "tool", "apg_spec_lint", input=json.dumps({"input": {}, "agent": "spec-writer"}), check=False)
+    assert rc == 0, err
+    assert "violation(s)" in out and "error:" in out and "must be contained by exactly one Group" in out, out
 
 
 @pytest.mark.unit

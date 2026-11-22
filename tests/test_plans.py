@@ -68,20 +68,29 @@ def test_plan_execute_review_verify_merge(worktree):
     assert "models/cube.3mf::Lid" in out
     assert "not realized" in tool(wt, "apg_plan_verify", project=p)
 
-    # implementer: add the lid, commit; done is refused until the navigator rescans
+    # a planned node of this plan can already be the target of a modifies (no deferred-edge round trip)
+    out = tool(wt, "apg_plan_add", project=p, kind="task", phaseNumber="1", taskNumber="3", title="paint the lid",
+               assignedTo="agent.codebase-navigator",
+               operations=[{"kind": "object", "verb": "modifies", "target": "models/cube.3mf::Lid"},
+                           {"kind": "object", "verb": "modifies", "target": "models/cube.3mf::Cube"}])
+    assert "Added task" in out, out  # two object modifies on one task
+    assert "Removed" in tool(wt, "apg_plan_add", action="rm", project=p, kind="task", phaseNumber="1", taskNumber="3")
+
+    # implementer: add the lid; done refuses on a dirty tree, then rescans by itself after the commit
     cli(wt, "3mf", "add-object", "models/cube.3mf", "--name", "Lid", "--from", str(wt / "models/cube.3mf"),
         "--from-object", "Cube", "--translate", "40,0,0")
+    assert "uncommitted" in tool(wt, "apg_plan_done", project=p, task="1.2")
     git(wt, "commit", "-q", "-am", "cube: add lid (phase-1 task-2)")
-    assert "stale" in tool(wt, "apg_plan_done", project=p, task="1.2")
-    tool(wt, "apg_scan")
-    assert "done" in tool(wt, "apg_plan_done", project=p, task="1.2")
-    assert "done" in tool(wt, "apg_plan_done", project=p, task="plan.phase-01.task-1")
+    out = tool(wt, "apg_plan_done", project=p, task="1.2,plan.phase-01.task-1")
+    assert "rescanned" in out and out.count("done (assertion)") == 2, out
     _, out, _ = cli(wt, "query", "--json", "MATCH (o:Object {fqn:'models/cube.3mf::Lid'}) RETURN o.status AS s")
     assert json.loads(out) == [{"s": None}]  # the scan replaced the planned node with the real one
 
     # review loop blocks the milestone
     fb = tool(wt, "apg_review_add", target=f"{p}/plan.phase-01.task-2", body="lid must sit on the bed")
     assert "lid/feedback-1" in fb
+    dup = tool(wt, "apg_review_add", target=f"{p}/plan.phase-01.task-2", body="Lid must  sit on the bed")
+    assert "already open" in dup and "lid/feedback-1" in dup
     assert "unresolved review feedback" in tool(wt, "apg_plan_complete", project=p, phaseNumber="1")
     assert "only actioned" in tool(wt, "apg_review_resolve", feedback="lid/feedback-1")
     tool(wt, "apg_review_action", feedback="lid/feedback-1", disposition="fix")
@@ -91,9 +100,13 @@ def test_plan_execute_review_verify_merge(worktree):
     assert "Completed phase 1" in tool(wt, "apg_plan_complete", project=p, phaseNumber="1")
     obj_fb = tool(wt, "apg_review_add", target="models/cube.3mf::Lid", body="check overhangs")
     assert "lid/feedback-2" in obj_fb and (wt / "apg/.trans/implementation/lid.jsonl").exists()
+    assert "lid/feedback-3" in tool(wt, "apg_review_add", target="models/cube.3mf::Cube", body="check bed fit")
     assert "unresolved review feedback" in tool(wt, "apg_plan_verify", project=p)
-    tool(wt, "apg_review_action", feedback="lid/feedback-2", disposition="wont-fix")
-    tool(wt, "apg_review_resolve", feedback="lid/feedback-2")
+    out = tool(wt, "apg_review_action", items=[{"feedback": "lid/feedback-2", "disposition": "wont-fix"},
+                                              {"feedback": "lid/feedback-3", "disposition": "fix"}])
+    assert "(wont-fix)" in out and "(fixed)" in out, out
+    out = tool(wt, "apg_review_resolve", feedback="lid/feedback-2,lid/feedback-3,lid/feedback-1")
+    assert "FAILED" in out and "lid/feedback-1" in out and out.count("-> resolved") == 2, out
 
     assert "Verify gate passed" in tool(wt, "apg_plan_verify", project=p)
     md = tool(wt, "apg_plan_render", project=p)
@@ -111,3 +124,14 @@ def test_coverage_gate(worktree):
     tool(wt, "apg_plan_add", project="lid", title="empty")
     out = tool(wt, "apg_plan_verify", project="lid")
     assert "coverage incomplete" in out and "models/cube.3mf::Cube" in out and "printable-cube" in out
+
+
+def test_parameter_operations_visible():
+    from apgl.plan_cmd import Plan
+
+    pl = Plan.__new__(Plan)
+    pl.recs = [{"type": "parameter_modify", "from": "p/plan.phase-01.task-1", "to": "m.cad.json::param:wall"},
+               {"type": "asset_create", "from": "p/plan.phase-01.task-1", "to": "m.cad.json"}]
+    ops = pl.task_ops("p/plan.phase-01.task-1")
+    assert {(o["kind"], o["verb"], o["target"]) for o in ops} == {
+        ("parameter", "modify", "m.cad.json::param:wall"), ("asset", "create", "m.cad.json")}

@@ -43,4 +43,5 @@ markers = [
   "e2e: drives the CLI end to end in a scratch git repo",
   "blender: requires a Blender executable (APGL_BLENDER or config)",
   "cad: requires build123d (the 3d extra)",
+  "slicer: requires a Bambu Studio executable (APGL_SLICER, config `slicer` or the macOS app)",
 ]

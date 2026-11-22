@@ -454,10 +454,14 @@ def export(ev: Evaluator, m: CadModel, parts: list[str], out: Path, into: Path |
     src = rel(ev.root, m.path) if m.path else None
     if suf == ".3mf":
         from .edit_3mf import from_mesh_dump
+        # No template: an existing package is re-exported in place, so slicer settings, materials and plates
+        # stamped into it (apg_3mf_edit set-profile, …) survive a rebuild; only this source's objects change.
+        base = into if into is not None else (out if out.exists() else None)
         dump = mesh_dump(ev, m, parts)
-        arrange(dump, bed_center(into))
-        return from_mesh_dump(str(out), dump, src, base=str(into) if into else None,
-                              source_digest=file_sha(m.path) if m.path else None)
+        arrange(dump, bed_center(base))
+        return from_mesh_dump(str(out), dump, src, base=str(base) if base else None,
+                              source_digest=file_sha(m.path) if m.path else None,
+                              prune_source=base is not None and into is None)
     shapes = []
     for p in parts:
         r = ev.part(p)

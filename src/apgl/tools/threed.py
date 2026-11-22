@@ -110,6 +110,22 @@ def apg_mesh_check(c: Call):
     return json.dumps(rep, indent=2) if c.get("json") == "true" else render(rep)
 
 
+@tool("apg_slice", "Slice a .3mf with the Bambu Studio CLI (headless) and report the real filament mass (g), print time and the "
+      "effective layer height / walls / infill / supports. Presets default to the package's stamped printer/process/filament "
+      "(flattened from the slicer's system profiles, with the package's own keys such as wall_loops overlaid). Output stays "
+      "in apg/.trans/slice. Says `unavailable` when no slicer is installed — then mass/time stay unverified.",
+      {"file": s(".3mf path", True), "printer": s("printer preset, e.g. 'Bambu Lab A1 0.4 nozzle'"),
+       "process": s("process preset, e.g. '0.20mm Standard @BBL A1'"), "filament": s("filament preset, e.g. 'Bambu PLA Basic @BBL A1'"),
+       "json": s('"true" for the full JSON report')}, timeout_ms=1_200_000, bundle="3d")
+def apg_slice(c: Call):
+    from ..threed.slice import SliceError, render, slice_3mf
+    try:
+        rep = slice_3mf(_p(c, "file"), c.root, c.get("printer"), c.get("process"), c.get("filament"))
+    except SliceError as e:
+        raise ToolError(str(e)) from None
+    return json.dumps(rep, indent=2) if c.get("json") == "true" else render(rep)
+
+
 # ----------------------------------------------------------- parametric CAD
 
 CAD_OPS = ["inspect", "impact", "new", "set-param", "add-param", "rm-param", "add-part", "rm-part", "add-feature",
