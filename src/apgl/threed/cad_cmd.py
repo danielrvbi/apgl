@@ -9,6 +9,7 @@ rewritten. `--no-build` skips the regeneration. Lengths are millimetres.
   set-param <file> k=v [k=v ...]               impact <file> <param> [<param> ...] [--json]
   add-param <file> <name> <value|expr> [--min N] [--max N]     rm-param <file> <name>
   add-part <file> <name> [--material N] [--color #RRGGBB]      rm-part <file> <name>
+  set-expect <file> <part> '<json>'   ({"solids": 2, "max_dims": [x,y,z]}; '{}' clears)
   add-feature <file> <part> '<json spec>' [--before <id>]
   update-feature <file> <part> <id> '<json patch>'   (null removes a key)
   rm-feature <file> <part> <id>
@@ -132,6 +133,8 @@ def main(argv: list[str], root: Path | None) -> int:
     s.add_argument("--no-build", action="store_true")
     s = op("rm-part", "name")
     s.add_argument("--no-build", action="store_true")
+    s = op("set-expect", "part", "spec")
+    s.add_argument("--no-build", action="store_true")
     s = op("add-feature", "part", "spec")
     s.add_argument("--before")
     s.add_argument("--no-build", action="store_true")
@@ -222,6 +225,9 @@ def main(argv: list[str], root: Path | None) -> int:
     elif a.op == "rm-part":
         M.rm_part(m, a.name)
         msg = f"removed part {a.name}"
+    elif a.op == "set-expect":
+        M.set_expect(m, a.part, _json(a.spec))
+        msg = f"set expect of {a.part}"
     elif a.op == "add-feature":
         fid = M.add_feature(m, a.part, _json(a.spec), before=a.before)
         msg = f"added feature {a.part}#{fid}"

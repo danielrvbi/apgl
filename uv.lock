@@ -24,6 +24,7 @@ dependencies = [
 [package.optional-dependencies]
 3d = [
     { name = "build123d" },
+    { name = "pillow" },
     { name = "trimesh" },
 ]
 mesh = [
@@ -40,6 +41,7 @@ requires-dist = [
     { name = "build123d", marker = "extra == '3d'", specifier = ">=0.9" },
     { name = "ladybug", specifier = "==0.22.3" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "pillow", marker = "extra == '3d'", specifier = ">=10" },
     { name = "pygit2", specifier = ">=1.15" },
     { name = "trimesh", marker = "extra == '3d'", specifier = ">=4.4" },
     { name = "trimesh", marker = "extra == 'mesh'", specifier = ">=4.4" },

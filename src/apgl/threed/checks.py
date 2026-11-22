@@ -205,6 +205,46 @@ def check_brep_file(path: Path, objects: list[str] | None, angle: float, bed: tu
     return {"asset": str(path), "build_volume_mm": bed, "objects": reps}
 
 
+def meshes_of(path: Path, objects: list[str] | None = None, root: Path | None = None) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """(name, vertices mm world space, triangles) per object of a .3mf (placed build items), .blend
+    (evaluated), .cad.json (each part's tessellated B-Rep) or .step/.brep (each solid)."""
+    low = path.name.lower()
+    out = []
+    if low.endswith(".3mf"):
+        m = ThreeMF.load(path)
+        s = m.scale_mm()
+        for it, o in m.item_objects():
+            if o is None or (objects and m.display_name(o) not in objects):
+                continue
+            v, t = m.world_mesh(o, it.transform)
+            out.append((m.display_name(o), v * s, t))
+    elif low.endswith(".blend"):
+        from .blend_ops import dump_meshes
+        for ob in dump_meshes(path, objects or [], root)["objects"]:
+            out.append((ob["name"], np.array(ob["vertices"], dtype=float).reshape(-1, 3),
+                        np.array(ob["triangles"], dtype=np.int64).reshape(-1, 3)))
+    elif low.endswith(".cad.json"):
+        from . import cad_model
+        from .cad_build import Evaluator, tessellate
+        m = cad_model.load(path, strict=False)
+        if m.errors:
+            raise ValueError("; ".join(m.errors))
+        ev = Evaluator(m, root)
+        for name in m.part_order():
+            if objects and name not in objects:
+                continue
+            res = ev.part(name)
+            if res.shape is None:
+                raise ValueError(f"part {name} failed: {res.error}")
+            out.append((name, *tessellate(res.shape)))
+    elif low.endswith((".step", ".stp", ".brep")):
+        from .cad_build import load_brep_file, tessellate
+        out = [(n, *tessellate(s)) for n, s in load_brep_file(path) if not objects or n in objects]
+    else:
+        raise ValueError("supported: .3mf, .blend, .cad.json, .step/.stp, .brep")
+    return out
+
+
 def check(path: Path, objects: list[str] | None = None, angle: float = 45.0, bed: tuple | None = None,
           root: Path | None = None) -> dict:
     low = path.name.lower()

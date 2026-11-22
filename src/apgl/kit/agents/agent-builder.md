@@ -49,6 +49,9 @@ interview for the exact check commands, then write each agent by hand following 
 ### opencode.json model map and AGENTS.md
 Interview one question at a time for `agents.<name>.model` (`provider/model#variant`) for the agents in
 scope and the suite agents (never `codebase-navigator`); merge only those keys, never clobber the file.
+<!-- apgl:3d -->The `vision-analyst` and `visual-reviewer` read images: ask for an **image-capable** model for them
+(say so in the question); every other agent may keep a text-only model.
+<!-- /apgl:3d -->
 If `AGENTS.md` exists, keep it free of change-set-flow content (the navigator owns the flow) and
 consistent with the agent rules; preserve everything else — including the `apgl` managed block.
 

@@ -41,6 +41,11 @@ constraint whose layer is its scope.
   `requires` roots each requirement; `contains` decomposes it until atomic and testable.
 <!-- apgl:3d -->  Print requirements are measurable: dimensions and tolerances in mm, fit (clearance), material,
   printer/bed, orientation, support policy, infill/strength.
+  **Image-derived parts** (a `vision-analyst` analysis in `apg/.scratch/`): the anchor dimension is a
+  requirement in mm; every other size comes from the analysis's parameter table; visual match is a
+  requirement per usable reference — "the front-view silhouette of `<part>` matches `refs/<image>`
+  with IoU ≥ 0.90" (the analysis suggests the threshold); each assumption about hidden geometry is a
+  constraint stating the choice (flat back, no undercut).
 <!-- /apgl:3d -->
 - Tier 2: `domain` `group` (attribute core|supporting|generic), `actor`, `entity` (kind entity|event),
   `value`, `service`, `constraint`.

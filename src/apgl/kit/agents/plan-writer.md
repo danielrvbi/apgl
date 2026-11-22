@@ -59,6 +59,9 @@ stop and report; graph state only through the apg tools. Plan notes are banned.
   plates, materials and slicer keys change only through `apg_3mf_edit` (threemf implementer); filament
   mass and print time come only from `apg_slice`; `apg_print_profile` reads the graph (after a scan).
 - No per-phase print-check task: the print-reviewer runs `apg_mesh_check` and `apg_slice` at the gate.
+- Image-derived parts: visual match is checked by the `visual-reviewer` at the phase gate, never as a
+  task. A traced logo/silhouette is one `cad-implementer` task (paste the `apg_image_trace` features
+  and the `thickness` parameter); a backing plate or mounting feature is its own task.
 <!-- /apgl:3d -->
 ### Flow
 Breakdown (skeleton only: plan, phases, satisfies, gates, planned nodes — no tasks) → structural

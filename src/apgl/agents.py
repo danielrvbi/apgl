@@ -26,9 +26,10 @@ GUARDED = ["apg/.trans/**", "apg/layers/**", "apg/.worktrees/*/apg/.trans/**", "
 SH_BASE = ["ls *", "pwd", "cd *"]
 SH_GIT_READ = ["git status *", "git diff *", "git log *", "git show *", "git branch --show-current"]
 SUITE = ["codebase-navigator", "spec-writer", "spec-review", "plan-writer", "plan-review",
-         "implementation-phase-reviewer", "print-reviewer", "agent-builder", "migration-agent", "researcher"]
+         "implementation-phase-reviewer", "print-reviewer", "vision-analyst", "visual-reviewer", "agent-builder",
+         "migration-agent", "researcher"]
 # suite agents (and subagent grants) that only exist with an optional bundle
-AGENT_BUNDLE = {"print-reviewer": "3d"}
+AGENT_BUNDLE = {"print-reviewer": "3d", "vision-analyst": "3d", "visual-reviewer": "3d"}
 BUILTIN_TOOLS = {"question", "todowrite", "webfetch", "websearch"}
 
 ROLES: dict[str, dict] = {
@@ -40,10 +41,12 @@ ROLES: dict[str, dict] = {
                     "targets; to start/merge a project; to turn an idea into a spec, a spec into a plan, and a plan into edits.",
         tools=READ + PLAN_READ + ["apg_project", "apg_session", "apg_node", "apg_edge", "apg_plan_render",
                                   "apg_plan_verify", "apg_review", "apg_review_action", "apg_spec_lint", "apg_mesh_check", "apg_slice",
+                                  "apg_render", "apg_render_compare",
                                   "question"],
         ask=["apg_scan"],
         subagents=["agent-builder", "spec-writer", "plan-writer", "spec-review", "plan-review", "implementer",
-                   "*-implementer", "implementation-phase-reviewer", "print-reviewer", "release-agent",
+                   "*-implementer", "implementation-phase-reviewer", "print-reviewer", "vision-analyst",
+                   "visual-reviewer", "release-agent",
                    "migration-agent", "researcher"],
         edit=["apg/.scratch/*.md", "apg/.worktrees/*/apg/.scratch/*.md"],
         shell=["ls *", "wc *", "file *", "stat *", "diff *", "which *", "git status *", "git diff *", "git log *",
@@ -70,7 +73,19 @@ ROLES: dict[str, dict] = {
     "print-reviewer": dict(
         description="Reviews 3D assets for printability (manifold/watertight, wall and overhang risk, bed fit, slicer "
                     "profile vs requirements) using apg_mesh_check and the asset graph; attaches Feedback.",
-        tools=READ + PLAN_READ + REVIEWER + ["apg_mesh_check", "apg_slice"], shell=SH_BASE + SH_GIT_READ),
+        tools=READ + PLAN_READ + REVIEWER + ["apg_mesh_check", "apg_slice", "apg_render"], shell=SH_BASE + SH_GIT_READ),
+    "vision-analyst": dict(
+        description="Reads reference images (photo, sketch, drawing, logo) of a part to be printed and writes one analysis under "
+                    "apg/.scratch/: object class, views, features with ids, proportions, dimensions scaled from the human's "
+                    "anchor dimension with confidence, hidden-feature assumptions, route and a parameter table. Needs an "
+                    "image-capable model.",
+        tools=READ + ["apg_render", "apg_image_trace"], edit=["apg/.scratch/*.md", "apg/.worktrees/*/apg/.scratch/*.md"],
+        shell=SH_BASE),
+    "visual-reviewer": dict(
+        description="The visual gate: renders a phase's models and compares them with the spec's reference images "
+                    "(apg_render, apg_render_compare: IoU, aspect, missing/extra regions); attaches blocking Feedback naming "
+                    "the parameter or feature to change. Needs an image-capable model.",
+        tools=READ + PLAN_READ + REVIEWER + ["apg_render", "apg_render_compare"], shell=SH_BASE + SH_GIT_READ),
     "agent-builder": dict(
         description="Scaffolds the repo's code-writer agents into .opencode/agents<!-- apgl:3d --> (incl. the 3D cad/blend/threemf "
                     "implementers via apg_agent_scaffold)<!-- /apgl:3d -->, the opencode.json agent→model map and AGENTS.md hygiene; "
@@ -181,7 +196,8 @@ def suite(bundles=None) -> dict[str, str]:
 
 # ------------------------------------------------------------- 3D implementers
 
-IMPL_COMMON = READ + PLAN_READ + ["apg_plan_done", "apg_plan_undone", "apg_review", "apg_mesh_check", "apg_slice"]
+IMPL_COMMON = READ + PLAN_READ + ["apg_plan_done", "apg_plan_undone", "apg_review", "apg_mesh_check", "apg_slice",
+                                   "apg_render", "apg_render_compare"]
 IMPL_SHELL = SH_BASE + ["git status *", "git diff *", "git log *", "git add *", "git commit *"]
 
 
@@ -189,23 +205,23 @@ def implementer_role(kind: str, roots: list[str]) -> dict:
     roots = [r.strip("/") for r in roots if r.strip("/")] or ["models"]
     if kind == "cad":
         exts = ["*.cad.json", "*.step", "*.stp", "*.brep", "*.3mf"]
-        tools = IMPL_COMMON + ["apg_cad_edit", "apg_cad_build", "apg_cad_export", "apg_cad_params"]
+        tools = IMPL_COMMON + ["apg_cad_edit", "apg_cad_build", "apg_cad_export", "apg_cad_params", "apg_image_trace"]
         deny_exts = ["*.blend"]
         desc = (f"Implements plan tasks on parametric CAD (.cad.json) under {', '.join(roots)} through build123d "
                 "(apg_cad_edit/build/export: parameters, features, exports to STEP/3MF); commits once per task; "
-                "marks done only after the rescan.")
+                "marks each task done after its commit.")
     elif kind == "blend":
         exts = ["*.blend", "*.3mf", "*.py"]
         tools = IMPL_COMMON + ["apg_blend_run", "apg_blend_new", "apg_blend_export"]
         deny_exts = []
         desc = (f"Implements plan tasks on .blend models under {', '.join(roots)} through headless Blender "
-                "(apg_blend_run/new/export); commits once per task; marks done only when resumed after the rescan.")
+                "(apg_blend_run/new/export); commits once per task; marks each task done after its commit.")
     else:
         exts = ["*.3mf", "*.stl"]
         tools = IMPL_COMMON + ["apg_3mf_edit"]
         deny_exts = ["*.blend"]
         desc = (f"Implements plan tasks on .3mf print projects under {', '.join(roots)} (objects, transforms, materials, "
-                "plates, slicer profiles) through apg_3mf_edit; commits once per task; marks done only after the rescan.")
+                "plates, slicer profiles) through apg_3mf_edit; commits once per task; marks each task done after its commit.")
     edit = [f"apg/.worktrees/*/{r}/{e}" for r in roots for e in exts]
     edit_deny = [f"{r}/**" for r in roots] + [f"apg/.worktrees/*/{r}/{e}" for r in roots for e in deny_exts]
     fs = {t: [f"apg/.worktrees/*/{r}/{e}" for r in roots for e in exts] for t in ("apg_rm", "apg_mv", "apg_cp")}

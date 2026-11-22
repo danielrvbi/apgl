@@ -17,6 +17,10 @@ graph per target: agent definitions, structural text, code (through apg's fronte
   `apg_cad_export`; `.blend` → `apg_blend_run` / `apg_blend_new` / `apg_blend_export`; `.3mf` →
   `apg_3mf_edit`. Check printability and solid validity with `apg_mesh_check`; get real filament mass and
   print time from the slicer with `apg_slice` (never estimate them from volume).
+- **Parts from images:** reference images live in `refs/`. `apg_render` draws a model's views to PNG,
+  `apg_render_compare` scores its silhouette against a reference (IoU, missing/extra regions), and
+  `apg_image_trace` turns a logo or silhouette into extrude features. Scale always comes from a
+  dimension the human gives, never from the image.
 - **CAD is parametric and native:** the `.cad.json` (parameters, parts, ordered features, exports) is the
   source of truth; B-Rep, STEP, meshes and its exported `.3mf` are derived — regenerate, never hand-edit.
 <!-- /apgl:3d -->

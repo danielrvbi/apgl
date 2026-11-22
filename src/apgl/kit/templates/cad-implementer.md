@@ -42,6 +42,15 @@ fabricate; tool failures are terminal — stop and report.
 6. Verify: `apg_mesh_check {file: "<x>.cad.json"}` (B-Rep valid, closed, one solid per part, bounds,
    `expect` dims, manifold mesh, overhangs) and on each derived `.3mf`.
 
+### Parts from reference images
+- A traced shape: `apg_image_trace {image, width_mm}` writes the features and the `thickness` parameter
+  to `apg/.trans/trace/<stem>.json`; add the parameter, then each feature in order (holes cut through,
+  islands come after their hole). Several material contours are several bodies: `set-expect <part>
+  '{"solids": N}'` or join them with a backing plate.
+- A part with visual-match requirements: before committing, `apg_render_compare {file, image, view}`
+  for each (`holes: "true"` for drawings, logos and cut-outs; outer silhouette for photos) — it is cheap and numeric; iterate on the parameters until it meets the threshold, then
+  `apg_render` and look at the sheet once.
+
 ### Rules for CAD
 - Millimetres; primitives sit centred on z=0 before `at`/`rotate`.
 - Never edit a derived `.3mf`/`.step` by hand or through other tools — change the `.cad.json` and

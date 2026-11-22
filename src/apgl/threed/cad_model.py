@@ -564,6 +564,32 @@ def add_part(m: CadModel, name: str, material: dict | None = None) -> CadModel:
     return _checked(m, lambda raw: raw.setdefault("parts", {}).__setitem__(name, spec))
 
 
+EXPECT_KEYS = {"solids", "max_dims", "min_dims"}
+
+
+def set_expect(m: CadModel, part: str, expect: dict) -> CadModel:
+    """A part's declared check targets (`apg_mesh_check`): solids (int), max_dims / min_dims ([x, y, z] mm).
+    `{}` clears them."""
+    if part not in m.parts():
+        raise CadError(f"no part {part!r}")
+    bad = set(expect) - EXPECT_KEYS
+    if bad:
+        raise CadError(f"expect keys are {sorted(EXPECT_KEYS)}, got {sorted(bad)}")
+    if "solids" in expect and (not isinstance(expect["solids"], int) or expect["solids"] < 1):
+        raise CadError("expect.solids must be a positive integer")
+    for k in ("max_dims", "min_dims"):
+        if k in expect and (not isinstance(expect[k], list) or len(expect[k]) != 3
+                            or not all(isinstance(x, (int, float)) for x in expect[k])):
+            raise CadError(f"expect.{k} must be [x, y, z] in mm")
+
+    def fn(raw):
+        if expect:
+            raw["parts"][part]["expect"] = expect
+        else:
+            raw["parts"][part].pop("expect", None)
+    return _checked(m, fn)
+
+
 def rm_part(m: CadModel, name: str) -> CadModel:
     if name not in m.parts():
         raise CadError(f"no part {name!r}")

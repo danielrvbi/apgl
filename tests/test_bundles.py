@@ -13,8 +13,8 @@ from conftest import cli, set_targets
 pytestmark = pytest.mark.unit
 
 THREED_TOOLS = {n for n, t in load_all().items() if t.bundle == "3d"}
-THREED_WORDS = re.compile(r"apg_(blend|3mf|cad|mesh_check|assets|asset|objects|object|print_profile|agent_scaffold|slice)\b"
-                          r"|print-reviewer|\.cad\.json|\.blend\b|apgl:3d")
+THREED_WORDS = re.compile(r"apg_(blend|3mf|cad|mesh_check|assets|asset|objects|object|print_profile|agent_scaffold|slice|render|render_compare|image_trace)\b"
+                          r"|print-reviewer|vision-analyst|visual-reviewer|\.cad\.json|\.blend\b|apgl:3d")
 
 
 def kit_tools(root):
@@ -32,6 +32,7 @@ def test_core_init_has_no_3d_surface(core_project):
     assert "blender" not in cfg
     assert not kit_tools(root) & THREED_TOOLS and "apg_query" in kit_tools(root)
     assert not (root / ".opencode/agents/print-reviewer.md").exists()
+    assert not (root / ".opencode/agents/vision-analyst.md").exists() and not (root / ".opencode/agents/visual-reviewer.md").exists()
     for rel, text in kit_text(root).items():
         assert not THREED_WORDS.search(text), (rel, THREED_WORDS.search(text).group(0))
     assert json.loads((root / ".opencode/apgl-manifest.json").read_text())["bundles"] == []
@@ -73,6 +74,7 @@ def test_bundle_on_off_is_sticky_and_prunes(core_project):
     assert {t.name for t in cfg.targets} == {"project", "models"}
     assert any("added the `models` target" in m for m in msgs)
     assert THREED_TOOLS <= kit_tools(root) and (root / ".opencode/agents/print-reviewer.md").exists()
+    assert (root / ".opencode/agents/vision-analyst.md").exists() and (root / ".opencode/agents/visual-reviewer.md").exists()
     assert "apg_cad_edit" in (root / "AGENTS.md").read_text() and "apgl:3d" not in (root / "AGENTS.md").read_text()
     install.init(root, log=lambda *_: None)  # no flags: the bundle stays
     assert ApgConfig.load(root).bundles == ["3d"] and THREED_TOOLS <= kit_tools(root)

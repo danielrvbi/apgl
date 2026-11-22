@@ -126,9 +126,64 @@ def apg_slice(c: Call):
     return json.dumps(rep, indent=2) if c.get("json") == "true" else render(rep)
 
 
+@tool("apg_render", "Render a .cad.json, .3mf, .step/.brep or .blend to PNG views (orthographic, shaded: front, right, top, iso, "
+      "back, left; or `views`) in apg/.trans/render/<stem>/, plus sheet.png with every view — `read` the PNG to look at the model. "
+      "Returns each view's extent in mm and mm/px.",
+      {"file": s("asset path", True), "views": arr("views: front|back|left|right|top|bottom|iso"),
+       "size": s("pixels per view (default 512)"), "objects": arr("only these objects/parts")}, timeout_ms=1_200_000, bundle="3d")
+def apg_render(c: Call):
+    from ..threed.render import render, render_text
+    try:
+        rep = render(_p(c, "file"), c.root, c.get("views"), int(c.get("size", 512)), c.get("objects"))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+    return render_text(rep)
+
+
+@tool("apg_render_compare", "Compare a model's silhouette in one view with a reference image (photo, drawing, logo): the image's "
+      "foreground (alpha, else Otsu threshold) and the model's projection are cropped to their bboxes and the reference scaled to "
+      "the model's height. Returns IoU, aspect ratios, a 3x3 grid of missing/extra material and a diff PNG. Shape only — scale "
+      "comes from the spec, never the image.",
+      {"file": s("model path (.cad.json, .3mf, .step, .blend)", True), "image": s("reference image path (refs/…)", True),
+       "view": s("model view matching the image: front|back|left|right|top|bottom|iso", True),
+       "threshold": s("0-255 foreground threshold (default Otsu)"), "invert": s('"true" if the object is lighter than the background '
+                                                                               'and auto-detection picks the wrong side'),
+       "holes": s('"true" to keep through-holes on both sides (drawings, logos, cut-outs); default compares outer silhouettes '
+                  '(photos)'),
+       "objects": arr("only these objects/parts"), "json": s('"true" for JSON')}, timeout_ms=1_200_000, bundle="3d")
+def apg_render_compare(c: Call):
+    from ..threed.image_ref import compare_file, compare_text
+    try:
+        rep = compare_file(_p(c, "file"), _p(c, "image"), c.need("view"), c.root,
+                           float(c.get("threshold")) if c.get("threshold") else None, c.get("invert") == "true", c.get("objects"),
+                           holes=c.get("holes") == "true")
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+    return json.dumps(rep, indent=2) if c.get("json") == "true" else compare_text(rep)
+
+
+@tool("apg_image_trace", "Trace a logo / silhouette image into .cad.json extrude features (polygon profiles, holes as through "
+      "subtracts, islands kept) scaled to `width_mm` (and `height_mm`, else proportional), centred on the origin, height = the "
+      "`thickness` parameter. Writes apg/.trans/trace/<stem>.json for apg_cad_edit; edits nothing.",
+      {"image": s("image path (refs/…)", True), "width_mm": s("traced width in mm (the scale anchor)", True),
+       "height_mm": s("traced height in mm (default: keep the aspect ratio)"), "threshold": s("0-255 threshold (default Otsu)"),
+       "invert": s('"true" to trace the light part'), "simplify_px": s("Douglas–Peucker tolerance in image px (default 1)"),
+       "min_area_mm2": s("drop contours smaller than this (default 0.5)")}, timeout_ms=600_000, bundle="3d")
+def apg_image_trace(c: Call):
+    from ..threed.trace import trace_file, trace_text
+    try:
+        rep = trace_file(_p(c, "image"), c.root, width_mm=float(c.need("width_mm")),
+                         height_mm=float(c.get("height_mm")) if c.get("height_mm") else None,
+                         threshold=float(c.get("threshold")) if c.get("threshold") else None, invert=c.get("invert") == "true",
+                         simplify_px=float(c.get("simplify_px", 1.0)), min_area_mm2=float(c.get("min_area_mm2", 0.5)))
+    except ValueError as e:
+        raise ToolError(str(e)) from None
+    return trace_text(rep)
+
+
 # ----------------------------------------------------------- parametric CAD
 
-CAD_OPS = ["inspect", "impact", "new", "set-param", "add-param", "rm-param", "add-part", "rm-part", "add-feature",
+CAD_OPS = ["inspect", "impact", "new", "set-param", "add-param", "rm-param", "add-part", "rm-part", "set-expect", "add-feature",
            "update-feature", "rm-feature", "add-export"]
 
 
@@ -155,6 +210,7 @@ def _cad_cli(c: Call, args: list[str]) -> str:
       "exports holding a changed part are rewritten. `op` + `args` mirror `apgl cad <op> <file> <args>`: "
       "inspect | impact <param>... | new [--param k=v] | set-param k=v... | add-param <name> <value|expr> [--min N] "
       "[--max N] | rm-param <name> | add-part <name> [--material PLA --color #RRGGBB] | rm-part <name> | "
+      "set-expect <part> '{\"solids\": N, \"max_dims\": [x,y,z], \"min_dims\": [x,y,z]}' (mesh-check targets; '{}' clears) | "
       "add-feature <part> '<json>' [--before id] | update-feature <part> <id> '<json patch>' | rm-feature <part> <id> | "
       "add-export <out.3mf|.step|.brep|.stl> [--parts A,B] [--into template.3mf]. Add `--no-build` to skip regeneration. "
       "Feature ops (strings are expressions over parameter names): box{size:[x,y,z]} cylinder{radius,height} "

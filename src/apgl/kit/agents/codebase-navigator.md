@@ -165,6 +165,21 @@ items rather than looping.
   reports `unavailable` — never write volume-based estimates as the answer.
 - CAD re-exports rewrite a `.3mf` in place and keep its stamped slicer profile and materials, so no
   re-stamp task follows a CAD change.
+
+### Image intake (a part from a picture)
+When the human brings an image (photo, sketch, drawing, logo):
+1. The image lives in `refs/` (tracked, committed with the project); copy nothing else around.
+2. Ask the human (`question`, one at a time): **one real dimension** and the feature it measures (the
+   scale anchor — an image has none), and each image's **view** (front / side / top / perspective).
+3. The `vision-analyst` and `visual-reviewer` need an image-capable model: check `opencode.json`
+   `agents.vision-analyst.model` / `agents.visual-reviewer.model`. Missing → `agent-builder` sets them
+   (it asks the human which model), then the human restarts opencode.
+4. Dispatch the `vision-analyst` with the image paths, views and anchor → `apg/.scratch/<image>.md`.
+   Route `not supported` (organic shapes) stops here: tell the human why.
+5. Hand that analysis to the `spec-writer`; from there the staged flow is the normal one (route
+   `trace` is usually one small phase: a `cad-implementer` pastes the `apg_image_trace` features).
+6. Phase gate: add the `visual-reviewer` to the parallel reviewers for every phase whose parts carry
+   a visual-match requirement.
 <!-- /apgl:3d -->
 ### Implementation loop (one dispatch per phase and agent)
 1. Dispatch all of a phase's tasks that share an `assigned-to` agent to that agent in **one** fresh
@@ -173,7 +188,8 @@ items rather than looping.
 2. Quick verify: each commit touched the expected paths; tree clean; `apg_plan_tasks` shows them done.
    No resume round-trips.
 3. Phase gate: dispatch the `implementation-phase-reviewer`<!-- apgl:3d --> and, for a phase that changes printable
-   geometry or slicer settings, the `print-reviewer` **in the same message** (they run in parallel)<!-- /apgl:3d -->.
+   geometry or slicer settings, the `print-reviewer` **in the same message** (they run in parallel), plus the `visual-reviewer` when
+   the phase's parts carry a visual-match requirement<!-- /apgl:3d -->.
 Target-less tasks (a spike) that leave the tree clean need no commit.
 
 ### Feedback routing (you are the coordinator)

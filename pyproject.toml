@@ -20,7 +20,7 @@ Repository = "https://github.com/danielrvbi/apgl"
 [project.optional-dependencies]
 mesh = ["trimesh>=4.4"]
 # the `3d` sub-bundle (`apgl init --bundle 3d`): parametric CAD (build123d/OpenCascade) + mesh tooling
-3d = ["trimesh>=4.4", "build123d>=0.9"]
+3d = ["trimesh>=4.4", "build123d>=0.9", "pillow>=10"]
 
 [project.scripts]
 apgl = "apgl.cli:main"
