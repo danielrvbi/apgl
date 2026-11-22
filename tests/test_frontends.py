@@ -13,7 +13,7 @@ import make_3mf  # noqa: E402
 
 pytestmark = pytest.mark.e2e
 APG_FE = os.environ.get("APGL_TEST_FRONTEND_DIR")
-APG_TS = Path(os.environ.get("APGL_TEST_APG_REPO", "/Users/danielrvbi/Developer/apgapg/apg")) / "testdata/ts"
+APG_TS = Path(os.environ.get("APGL_TEST_APG_REPO", str(Path(__file__).resolve().parents[2] / "apg"))) / "testdata/ts"
 
 
 def q(root, cy, target=None):

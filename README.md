@@ -1,6 +1,12 @@
 # apgl — apg, local
 
-A **project-local** rebuild of [apg](../apg) in Python: the program graph + opencode agent workflow,
+> **Origin.** apgl is a re-working of the architecture of **[apg](https://github.com/antz29/apg)** by
+> John Le Drew — the program graph, its schema, the spec/plan/review workflow and the opencode agent
+> suite all come from apg. This project only re-arranges that design (project-local install, targeted
+> graphs, a Python port) and adds optional 3D/CAD support on top. All credit for the original
+> architecture belongs to apg and its author. See [Attribution](#attribution-and-license).
+
+A **project-local** rebuild of [apg](https://github.com/antz29/apg) in Python: the program graph + opencode agent workflow,
 installed per project, over **targeted graphs** of whatever the project holds — code (through apg's
 own frontends), docs and configs, agent definitions — and, with the optional **`3d` bundle**,
 first-class 3D assets: parametric CAD (`.cad.json`, evaluated with build123d/OpenCascade; STEP/BREP),
@@ -23,7 +29,7 @@ What changes compared to apg:
 ```bash
 cd my-print-project            # a git repo
 uv init --bare                 # if it has no pyproject.toml yet
-uv add --dev apgl --git <this repo>   # or: uv add --dev --editable ../apgl
+uv add --dev "apgl @ git+https://github.com/danielrvbi/apgl"   # or: uv add --dev --editable ../apgl
 uv run apgl init              # project-local: apg/, .opencode/, AGENTS.md block, .gitignore (core)
 git add -A && git commit -m "apgl"
 uv run apgl scan              # builds the default target's graph
@@ -35,7 +41,7 @@ opencode                       # the codebase-navigator + apg_* tools are now av
 Core installs carry no 3D surface. For model/print projects:
 
 ```bash
-uv add --dev 'apgl[3d]' --git <this repo>   # build123d (OpenCascade) + trimesh
+uv add --dev "apgl[3d] @ git+https://github.com/danielrvbi/apgl"   # build123d (OpenCascade) + trimesh
 uv run apgl init --bundle 3d                # sticky: later `apgl init` runs keep it
 ```
 
@@ -259,3 +265,14 @@ the merge-base delta), reviews, the version gate, the agent workflow. Deliberate
 - **Blender → 3MF export** goes through an evaluated-mesh dump + the native 3MF writer (no add-on);
   each object takes its first material slot's colour.
 - No `release-agent` ships (repo-specific; the agent-builder writes one on request).
+
+## Attribution and license
+
+apgl is derived from [apg](https://github.com/antz29/apg) © 2026 John Le Drew, MIT License. The
+architecture — the unified graph schema, the frontend contract, ingestion and FQN rules, the authored
+layers, sessions, plans, reviews, projects and the opencode agent suite — is apg's; apgl re-works it as a
+project-local Python package and adds the targeted graphs, the structural/JSON scanners and the optional
+`3d` bundle (CAD, Blender, 3MF). apg's compiled frontends are re-used unchanged when `frontend_dir` is set.
+
+apgl is released under the MIT License, retaining apg's original copyright notice; see [LICENSE](LICENSE).
+It is an independent re-work, not an official part of or endorsed by the apg project.

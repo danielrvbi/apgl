@@ -1,15 +1,21 @@
 [project]
 name = "apgl"
 version = "0.3.0"
-description = "Project-local program/asset graph for opencode (an apg rebuild): code, docs, agents and 3D assets (.blend/.3mf)"
+description = "Project-local program/asset graph for opencode, re-working the architecture of apg (github.com/antz29/apg): code, docs, agents and optional 3D/CAD"
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Daniel Rubi"}]
 requires-python = ">=3.12"
 dependencies = [
   "ladybug==0.22.3",
   "pygit2>=1.15",
   "numpy>=1.26",
 ]
+
+[project.urls]
+Upstream = "https://github.com/antz29/apg"
+Repository = "https://github.com/danielrvbi/apgl"
 
 [project.optional-dependencies]
 mesh = ["trimesh>=4.4"]
