@@ -9,11 +9,13 @@ parent); one `mesh` per mesh-bearing object with printability stats in mm; one
 
 from __future__ import annotations
 
+import json
 import sys
 import traceback
 
 import numpy as np
 
+from ..threed.edit_3mf import sources_of
 from ..threed.threemf_io import ThreeMF, format_transform, mesh_stats
 from .common import Emitter, files, parse_args
 
@@ -141,9 +143,20 @@ def scan_file(path, emit: Emitter) -> None:
               "name": name, **profile_typed(settings), "properties": settings})
         emit({"type": "contains", "from": aid, "to": pid})
         emit({"type": "configured_by", "from": aid, "to": pid})
-    src = m.metadata.get("apgl:source") or m.metadata.get("apg3d:source")  # legacy pre-rename exports
-    if src:
-        emit({"type": "derived_from", "from": aid, "to": src})
+    # Derived representations: the package from each source asset (Blender, CAD),
+    # each exported object from its source object (`<asset>::<object>`).
+    try:
+        digests = json.loads(m.metadata.get("apgl:source_digests") or "{}")
+    except ValueError:
+        digests = {}
+    for src in sources_of(m):
+        rec = {"type": "derived_from", "from": aid, "to": src}
+        if digests.get(src):
+            rec["properties"] = {"source_digest": digests[src]}
+        emit(rec)
+    for key, o in m.objects.items():
+        if o.metadata.get("apgl:source"):
+            emit({"type": "derived_from", "from": obj_ids[key], "to": o.metadata["apgl:source"]})
 
 
 def main(argv=None) -> int:

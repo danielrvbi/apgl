@@ -21,7 +21,7 @@ def granted(text: str) -> dict[str, list[tuple[str, str]]]:
 def test_every_granted_tool_exists_and_every_tool_is_granted():
     tools = set(load_all())
     used = set()
-    impl = [agents.implementer_role(k, ["models"]) for k in ("blend", "threemf")]
+    impl = [agents.implementer_role(k, ["models"]) for k in ("blend", "threemf", "cad")]
     for role in list(agents.ROLES.values()) + impl:
         for t in role.get("tools", []) + role.get("ask", []) + list(role.get("fs", {})):
             assert t in tools or t in BUILTIN, t

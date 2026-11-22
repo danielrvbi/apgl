@@ -23,7 +23,9 @@ from . import VERSION, paths
 from .git.repo import open_repo
 
 SCANNER_SOURCES = {
-    "3mf": ["scanners/threemf.py", "threed/threemf_io.py", "scanners/common.py"],
+    "3mf": ["scanners/threemf.py", "threed/threemf_io.py", "threed/edit_3mf.py", "scanners/common.py"],
+    "cad": ["scanners/cad.py", "threed/cad_model.py", "threed/cad_build.py", "threed/threemf_io.py",
+            "scanners/common.py"],
     "blend": ["scanners/blend.py", "blender/scan_blend.py", "scanners/common.py"],
 }
 

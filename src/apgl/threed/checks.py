@@ -43,6 +43,7 @@ class ObjectReport:
     on_bed: bool | None = None
     fits: bool | None = None
     issues: list = field(default_factory=list)
+    brep: dict | None = None  # B-Rep stats for CAD/STEP solids
 
 
 def overhang(verts: np.ndarray, tris: np.ndarray, angle_deg: float, bed_z: float, tol=0.05) -> tuple[float, float]:
@@ -142,17 +143,84 @@ def check_blend(path: Path, objects: list[str] | None, angle: float, bed: tuple 
     return {"asset": str(path), "build_volume_mm": bed, "objects": [asdict(r) for r in reports]}
 
 
+def _brep_issues(r: ObjectReport, st: dict, expect: dict | None) -> None:
+    r.brep = {k: st[k] for k in ("solids", "faces", "edges", "volume", "area", "valid", "closed")}
+    if not st["valid"]:
+        r.issues.append("B-Rep is not valid (BRepCheck failed: self-intersection or broken topology)")
+    if not st["closed"]:
+        r.issues.append("B-Rep has open shells (not a closed solid)")
+    want = (expect or {}).get("solids", 1)
+    if st["solids"] != want:
+        r.issues.append(f"{st['solids']} solids (expected {want}; disjoint bodies or a failed boolean)")
+    if st["volume"] <= 0:
+        r.issues.append("B-Rep volume is zero")
+    lim = (expect or {}).get("max_dims")
+    if lim and any(d > float(m) + 1e-6 for d, m in zip(st["dims"], lim)):
+        r.issues.append(f"dims {st['dims']} mm exceed expected max_dims {lim}")
+    lo = (expect or {}).get("min_dims")
+    if lo and any(d < float(m) - 1e-6 for d, m in zip(st["dims"], lo)):
+        r.issues.append(f"dims {st['dims']} mm are below expected min_dims {lo}")
+
+
+def _solid_report(name, shape, angle, vol, expect) -> ObjectReport:
+    from .cad_build import brep_stats, tessellate
+    v, t = tessellate(shape)
+    r = _report(name, v, t, angle, vol, bed_items=False)
+    _brep_issues(r, brep_stats(shape), expect)
+    return r
+
+
+def check_cad(path: Path, objects: list[str] | None, angle: float, bed: tuple | None, root: Path | None) -> dict:
+    """Builds the parametric model (cache-aware) and checks every part as a B-Rep
+    (validity, closed shells, solid count, volume, declared dims) and as the
+    tessellated mesh it exports (manifold, watertight, overhang, bed fit)."""
+    from . import cad_model
+    from .cad_build import Evaluator
+    m = cad_model.load(path, strict=False)
+    out = {"asset": str(path), "build_volume_mm": bed, "objects": [], "issues": list(m.errors)}
+    if m.errors:
+        return out
+    ev = Evaluator(m, root)
+    out["issues"] += m.violations(ev.values)
+    vol = build_volume(None, bed)
+    for name in m.part_order():
+        if objects and name not in objects:
+            continue
+        res = ev.part(name)
+        expect = m.parts()[name].get("expect")
+        if res.shape is None:
+            r = ObjectReport(name, 0, [0, 0, 0], 0.0, False, False, 0, 0, 0, 0.0, 0.0)
+            r.issues.append(f"build failed: {res.error}")
+        else:
+            r = _solid_report(name, res.shape, angle, vol, expect)
+        out["objects"].append(asdict(r))
+    return out
+
+
+def check_brep_file(path: Path, objects: list[str] | None, angle: float, bed: tuple | None) -> dict:
+    from .cad_build import load_brep_file
+    vol = build_volume(None, bed)
+    reps = [asdict(_solid_report(n, s, angle, vol, None)) for n, s in load_brep_file(path)
+            if not objects or n in objects]
+    return {"asset": str(path), "build_volume_mm": bed, "objects": reps}
+
+
 def check(path: Path, objects: list[str] | None = None, angle: float = 45.0, bed: tuple | None = None,
           root: Path | None = None) -> dict:
-    if path.suffix.lower() == ".3mf":
+    low = path.name.lower()
+    if low.endswith(".3mf"):
         out = check_3mf(path, objects, angle, bed)
-    elif path.suffix.lower() == ".blend":
+    elif low.endswith(".blend"):
         out = check_blend(path, objects, angle, bed, root)
+    elif low.endswith(".cad.json"):
+        out = check_cad(path, objects, angle, bed, root)
+    elif low.endswith((".step", ".stp", ".brep")):
+        out = check_brep_file(path, objects, angle, bed)
     else:
-        raise ValueError("mesh check supports .3mf and .blend")
-    out["ok"] = all(not o["issues"] for o in out["objects"]) and bool(out["objects"])
+        raise ValueError("mesh check supports .3mf, .blend, .cad.json, .step/.stp and .brep")
+    out["ok"] = all(not o["issues"] for o in out["objects"]) and bool(out["objects"]) and not out.get("issues")
     if not out["objects"]:
-        out["issues"] = ["no printable objects found"]
+        out["issues"] = (out.get("issues") or []) + ["no printable objects found"]
     return out
 
 
@@ -160,8 +228,10 @@ def render(rep: dict) -> str:
     lines = [f"{rep['asset']}: {'OK' if rep['ok'] else 'ISSUES'} (build volume {rep.get('build_volume_mm') or 'unknown'})"]
     for o in rep["objects"]:
         status = "ok" if not o["issues"] else "; ".join(o["issues"])
+        brep = (f", B-Rep {o['brep']['solids']} solid(s) valid={o['brep']['valid']} closed={o['brep']['closed']}"
+                if o.get("brep") else "")
         lines.append(f"  {o['name']}: {o['triangles']} tris, {o['dims_mm']} mm, {o['volume_mm3']} mm3, "
-                     f"overhang {o['overhang_pct']}% -> {status}")
+                     f"overhang {o['overhang_pct']}%{brep} -> {status}")
     for i in rep.get("issues", []):
         lines.append(f"  {i}")
     return "\n".join(lines)

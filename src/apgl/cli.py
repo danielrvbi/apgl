@@ -9,6 +9,9 @@ import sys
 from pathlib import Path
 
 from . import VERSION
+from .config import BUNDLES
+
+THREED_COMMANDS = {"blend", "3mf", "mesh", "cad"}
 
 
 def _root(args) -> Path:
@@ -18,7 +21,7 @@ def _root(args) -> Path:
 
 def cmd_init(a):
     from . import install
-    install.init(Path(a.dir or os.getcwd()), force=a.force)
+    install.init(Path(a.dir or os.getcwd()), force=a.force, bundles=a.bundle, drop_bundles=a.no_bundle)
 
 
 def cmd_uninstall(a):
@@ -33,7 +36,13 @@ def cmd_tool(a):
 
 def cmd_tools(a):
     from . import tools
-    sys.stdout.write(tools.specs_json())
+    from .config import project_bundles
+    from . import paths
+    try:
+        bundles = project_bundles(paths.find_root(os.getcwd()))
+    except paths.NoProject:
+        bundles = None
+    sys.stdout.write(tools.specs_json(bundles))
 
 
 def cmd_scan(a):
@@ -61,8 +70,12 @@ def cmd_targets(a):
 
 def _dispatch_module(modname: str):
     def run(a):
+        root = _root(a)
+        if getattr(a, "sub", None) in THREED_COMMANDS:
+            from .config import require_bundle
+            require_bundle(root, "3d", f"`apgl {a.sub}`")
         mod = __import__(f"apgl.{modname}", fromlist=["main"])
-        return mod.main(a.rest, _root(a))
+        return mod.main(a.rest, root)
     return run
 
 
@@ -74,6 +87,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("init", help="install apgl into THIS project (layout + .opencode kit)")
     s.add_argument("dir", nargs="?")
     s.add_argument("--force", action="store_true", help="overwrite locally modified kit files")
+    s.add_argument("--bundle", action="append", default=[], choices=BUNDLES,
+                   help="enable an optional sub-bundle (3d = CAD .cad.json/STEP + Blender + 3MF); sticky across re-inits")
+    s.add_argument("--no-bundle", action="append", default=[], choices=BUNDLES, help="disable a sub-bundle")
     s.set_defaults(fn=cmd_init)
 
     s = sub.add_parser("uninstall", help="remove what init wrote (keeps apg/ unless --purge)")
@@ -119,7 +135,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("session", "session", "start|save|end|abort|status the single-writer session"),
         ("blend", "threed.blend_cmd", "run|new|export-3mf|inspect .blend via headless Blender"),
         ("3mf", "threed.threemf_cmd", "inspect|set-metadata|add-object|transform|set-material|set-profile|merge"),
-        ("mesh", "threed.mesh_cmd", "check printability of an asset/object"),
+        ("mesh", "threed.mesh_cmd", "check printability / B-Rep validity of an asset (.3mf/.blend/.cad.json/.step)"),
+        ("cad", "threed.cad_cmd", "new|inspect|set-param|add-feature|build|export|impact on .cad.json (build123d)"),
     ]:
         s = sub.add_parser(name, help=hlp, add_help=False)
         s.add_argument("rest", nargs=argparse.REMAINDER)

@@ -31,6 +31,8 @@ def stream_for_path(rel: str) -> str | None:
         return None
     if ext in CODE_EXTENSIONS:
         return None
+    if low.endswith((".cad.json", ".step", ".stp", ".brep")):
+        return None  # CAD sources / B-Rep exchange files belong to the `cad` frontend (3d bundle)
     if low == "dockerfile" or low.startswith("dockerfile.") or low.endswith(".dockerfile"):
         return "dockerfile"
     if low in ("makefile", "gnumakefile") or low.endswith(".mk"):

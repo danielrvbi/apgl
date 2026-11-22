@@ -60,8 +60,15 @@ GRAPH_DOC = (
     "Object-[HasMesh]->Mesh(vertices, triangles, dims_x/y/z mm, volume mm3, manifold, watertight); "
     "Object-[HasModifier]->Modifier(mod_type, position); Object|Mesh-[UsesMaterial]->Material(color); "
     "BuildItem(printable, transform)-[Builds]->Object; BuildItem-[OnPlate]->Plate(number); "
-    "Asset|Plate-[ConfiguredBy]->PrintProfile(layer_height, infill, printer, filament); Asset-[DerivedFrom]->Asset. "
-    "Part FQNs are `<asset path>::<key>` (objects: name; others: mesh:<obj>, material:<name>, build:<i>, plate:<n>, profile:<name>, <obj>#<modifier>). "
+    "Asset|Plate-[ConfiguredBy]->PrintProfile(layer_height, infill, printer, filament); Asset|Object-[DerivedFrom]->Asset|Object "
+    "(a .3mf/.step exported from a .blend or .cad.json, per package and per object). "
+    "Parametric CAD (format cad, a .cad.json): Asset-[Contains]->Parameter(value, expr, min, max)/Feature/Solid; "
+    "Object(obj_type cad_part)-[HasFeature]->Feature(op, position, mode); Feature|Parameter-[UsesParameter]->Parameter; "
+    "Feature-[DependsOn]->Object (boolean/script input part) | Asset (imported STEP/BREP); "
+    "Object-[HasSolid]->Solid(solids, faces, edges, volume, area, valid, closed); CAD/STEP objects also HasMesh (tessellated). "
+    "STEP/BREP files are Assets (format step|brep) with one Object+Solid+Mesh per solid. "
+    "Part FQNs are `<asset path>::<key>` (objects: name; others: mesh:<obj>, material:<name>, build:<i>, plate:<n>, profile:<name>, "
+    "<obj>#<modifier>, param:<name>, <part>#<feature id>, solid:<part>). "
     "Spec: Component-[SpecImplementedBy]->code/Asset/Object/Mesh; Note-[Details]->*; Feedback-[Reviews]->*; "
     "Plan-[Contains]->PlanPhase-[Contains]->Task; Task-[AssignedTo]->Agent. JSON details live in `properties` strings."
 )
@@ -73,7 +80,7 @@ GRAPH_DOC = (
 def apg_query(c: Call):
     cy = c.need("cypher")
     if WRITE_RE.search(cy):
-        raise ToolError("apg_query is read-only; mutate through apg_node/apg_edge/apg_plan_*/apg_3mf_edit/apg_blend_run")
+        raise ToolError("apg_query is read-only; mutate through apg_node/apg_edge/apg_plan_*/apg_3mf_edit/apg_blend_run/apg_cad_edit")
     return run(c, cy)
 
 
@@ -222,8 +229,8 @@ def apg_hunk(c: Call):
 
 # -------------------------------------------------------------------- 3D tools
 
-@tool("apg_assets", "List the 3D assets (.blend/.3mf) in a target with object/mesh counts and print readiness.",
-      {"format": s('"3mf" or "blend"'), "codeType": CODE_TYPE, "target": TARGET, "limit": LIMIT})
+@tool("apg_assets", "List the 3D assets (.blend/.3mf/.cad.json/.step/.brep) in a target with object/mesh counts and print readiness.",
+      {"format": s('"3mf", "blend", "cad", "step" or "brep"'), "codeType": CODE_TYPE, "target": TARGET, "limit": LIMIT}, bundle="3d")
 def apg_assets(c: Call):
     conds, p = [], {}
     if c.get("format"):
@@ -240,7 +247,7 @@ def apg_assets(c: Call):
 
 
 @tool("apg_asset", "Everything in one asset: its parts (scenes, collections, objects, meshes, modifiers, materials, build items, plates, profiles) with key stats.",
-      {"path": s("Asset path (absolute or repo-relative)", True), "target": TARGET})
+      {"path": s("Asset path (absolute or repo-relative)", True), "target": TARGET}, bundle="3d")
 def apg_asset(c: Call):
     p = stored_path(c, c.need("path"))
     head = run(c, "MATCH (a:Asset {fqn: $p}) RETURN a.fqn, a.format, a.units, a.generator, a.size_bytes, a.properties", {"p": p},
@@ -258,7 +265,7 @@ def apg_asset(c: Call):
 
 @tool("apg_objects", "List objects across a target (or one asset) with dimensions (mm) and mesh printability.",
       {"asset": s("Restrict to one asset path"), "nonManifoldOnly": s('"true" to list only objects whose mesh is not manifold'),
-       "target": TARGET, "limit": LIMIT})
+       "target": TARGET, "limit": LIMIT}, bundle="3d")
 def apg_objects(c: Call):
     p = {}
     w = ""
@@ -274,7 +281,7 @@ def apg_objects(c: Call):
 
 
 @tool("apg_object", "One object: properties, mesh stats, modifiers, materials, parent/children, build items, implementing Components and Notes.",
-      {"fqn": s("Object FQN `<asset path>::<name>`", True), "target": TARGET})
+      {"fqn": s("Object FQN `<asset path>::<name>`", True), "target": TARGET}, bundle="3d")
 def apg_object(c: Call):
     f = {"f": c.need("fqn")}
     a = run(c, "MATCH (o:Object {fqn: $f}) RETURN o.fqn, o.name, o.obj_type, o.dims_x, o.dims_y, o.dims_z, o.status, o.properties", f,
@@ -290,7 +297,7 @@ def apg_object(c: Call):
 
 
 @tool("apg_print_profile", "Slicer settings of a .3mf (typed columns + full settings JSON).",
-      {"path": s("Asset path", True), "key": s("Only return this settings key from the JSON"), "target": TARGET})
+      {"path": s("Asset path", True), "key": s("Only return this settings key from the JSON"), "target": TARGET}, bundle="3d")
 def apg_print_profile(c: Call):
     import json
     cols, rows = query(c.root, "MATCH (a:Asset {fqn: $p})-[:ConfiguredBy]->(pp:PrintProfile) RETURN pp.fqn, pp.layer_height, pp.infill, pp.printer, pp.filament, pp.properties",
@@ -307,6 +314,29 @@ def apg_print_profile(c: Call):
             out.append(json.dumps({"fqn": r[0], "layer_height": r[1], "infill": r[2], "printer": r[3], "filament": r[4],
                                    "settings": settings}, indent=2))
     return "\n".join(out)
+
+
+@tool("apg_cad_params", "A parametric CAD asset (.cad.json) from the graph: parameters (resolved value, expr, bounds) with "
+      "the features and parts that use them, each part's feature tree (op, mode, dependencies) with B-Rep/mesh stats, "
+      "and the assets/objects derived from it (3MF, STEP). Use before set-param to see what a change touches "
+      "(apg_cad_edit impact gives the transitive set from the file itself).",
+      {"path": s(".cad.json asset path", True), "target": TARGET}, bundle="3d")
+def apg_cad_params(c: Call):
+    f = {"p": stored_path(c, c.need("path"))}
+    head = run(c, "MATCH (a:Asset {fqn: $p}) RETURN a.fqn, a.format, a.status, a.properties", f,
+               note="no such asset in this target (run apg_scan)")
+    params = run(c, "MATCH (x:Parameter) WHERE x.path = $p OPTIONAL MATCH (u)-[:UsesParameter]->(x) "
+                    "RETURN x.name, x.value, x.expr, x.min, x.max, collect(u.fqn) AS used_by ORDER BY x.name", f)
+    feats = run(c, "MATCH (o:Object)-[:HasFeature]->(ft:Feature) WHERE o.path = $p OPTIONAL MATCH (ft)-[:DependsOn]->(d) "
+                   "RETURN o.name AS part, ft.position, ft.name, ft.op, ft.mode, collect(d.fqn) AS depends_on "
+                   "ORDER BY part, ft.position", f)
+    parts = run(c, "MATCH (o:Object) WHERE o.path = $p AND o.obj_type = 'cad_part' OPTIONAL MATCH (o)-[:HasSolid]->(sd:Solid) "
+                   "OPTIONAL MATCH (o)-[:HasMesh]->(m:Mesh) RETURN o.name, o.status, o.dims_x, o.dims_y, o.dims_z, sd.solids, "
+                   "sd.valid, sd.closed, sd.volume, m.manifold, m.watertight ORDER BY o.name", f)
+    derived = run(c, "MATCH (d:Asset)-[r:DerivedFrom]->(a:Asset {fqn: $p}) RETURN 'asset' AS level, d.fqn, d.format, r.properties "
+                     "UNION ALL MATCH (d:Object)-[r:DerivedFrom]->(o:Object) WHERE o.path = $p "
+                     "RETURN 'object' AS level, d.fqn, o.name AS format, r.properties", f)
+    return f"{head}\n\nparameters:\n{params}\n\nfeatures:\n{feats}\n\nparts:\n{parts}\n\nderived:\n{derived}"
 
 
 # ------------------------------------------------------------------ JSON tool

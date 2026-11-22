@@ -1,4 +1,5 @@
-"""opencode tools: 3D generation/editing (.blend via headless Blender, .3mf pure Python) and print checks.
+"""opencode tools (3d bundle): 3D generation/editing (.blend via headless Blender, .3mf pure Python,
+parametric .cad.json via build123d) and print / geometry checks.
 
 Every writing tool lists its output paths in `fs_paths`, so the TS shim asserts
 them against opencode's permission engine (the acting agent's edit grants)
@@ -28,7 +29,7 @@ def _p(c: Call, key: str) -> Path:
       {"file": s(".blend path (absolute or project-relative)", True), "code": s("inline bpy code"),
        "script": s("path to a .py script"), "saveAs": s("save to this .blend instead of in place"),
        "noSave": s('"true" to run without saving (dry run / inspection)'), "args": arr("ARGS passed to the script")},
-      fs_paths=["file", "saveAs"], timeout_ms=1_200_000)
+      fs_paths=["file", "saveAs"], timeout_ms=1_200_000, bundle="3d")
 def apg_blend_run(c: Call):
     from ..threed import blend_ops
     f = _p(c, "file")
@@ -42,7 +43,7 @@ def apg_blend_run(c: Call):
 
 @tool("apg_blend_new", "Create a new .blend (empty scene, metric, millimetres) and optionally build it with inline bpy `code`.",
       {"file": s(".blend path to create", True), "code": s("inline bpy code that builds the model")},
-      fs_paths=["file"], timeout_ms=1_200_000)
+      fs_paths=["file"], timeout_ms=1_200_000, bundle="3d")
 def apg_blend_new(c: Call):
     from ..threed import blend_ops
     f = _p(c, "file")
@@ -56,7 +57,7 @@ def apg_blend_new(c: Call):
       "`into` updates an existing slicer project instead (keeps its plates/settings, replaces same-named objects). "
       "Records apgl:source so the graph links the 3MF Asset -[DerivedFrom]-> the .blend.",
       {"file": s(".blend path", True), "out": s(".3mf path to write", True), "objects": arr("object names (default: all visible meshes)"),
-       "into": s("existing .3mf to update")}, fs_paths=["out"], timeout_ms=1_200_000)
+       "into": s("existing .3mf to update")}, fs_paths=["out"], timeout_ms=1_200_000, bundle="3d")
 def apg_blend_export(c: Call):
     from ..threed import blend_ops
     into = c.get("into")
@@ -76,7 +77,7 @@ OPS = ["inspect", "new", "set-metadata", "set-profile", "transform", "set-printa
       "[--extruder 2] | add-object --name N (--stl f.stl | --from other.3mf [--from-object M]) [--translate x,y,z] | "
       "remove-object --object N | rename --object N --to M | merge (file = output; args = input .3mf paths). Lengths in mm.",
       {"file": s(".3mf path (the output for new/merge)", True), "op": s("operation", True, enum=OPS),
-       "args": arr("remaining CLI arguments")}, fs_paths=["file"])
+       "args": arr("remaining CLI arguments")}, fs_paths=["file"], bundle="3d")
 def apg_3mf_edit(c: Call):
     import contextlib
     import io
@@ -96,12 +97,99 @@ def apg_3mf_edit(c: Call):
     return buf.getvalue().strip() + ("" if rc == 0 else f"\n(exit {rc})")
 
 
-@tool("apg_mesh_check", "Printability check of a .3mf or .blend read fresh from disk: manifold/watertight, degenerate triangles, "
-      "volume, overhang % (beyond `angle`, default 45), on-bed and fits-build-volume (from the slicer profile, printer model or `bed`).",
+@tool("apg_mesh_check", "Printability check of a .3mf, .blend, .cad.json or .step/.brep read fresh from disk: manifold/watertight, "
+      "degenerate triangles, volume, overhang % (beyond `angle`, default 45), on-bed and fits-build-volume (from the slicer "
+      "profile, printer model or `bed`); for CAD/STEP also B-Rep validity, closed shells, solid count, parameter bounds and "
+      "a part's declared `expect` {solids, max_dims, min_dims}.",
       {"file": s("asset path", True), "objects": arr("only these object names"), "angle": s("overhang angle in degrees"),
-       "bed": s("build volume x,y,z in mm"), "json": s('"true" for the full JSON report')}, timeout_ms=1_200_000)
+       "bed": s("build volume x,y,z in mm"), "json": s('"true" for the full JSON report')}, timeout_ms=1_200_000, bundle="3d")
 def apg_mesh_check(c: Call):
     from ..threed.checks import check, render
     bed = tuple(float(x) for x in c.get("bed").split(",")) if c.get("bed") else None
     rep = check(_p(c, "file"), c.get("objects"), float(c.get("angle", 45)), bed, c.root)
     return json.dumps(rep, indent=2) if c.get("json") == "true" else render(rep)
+
+
+# ----------------------------------------------------------- parametric CAD
+
+CAD_OPS = ["inspect", "impact", "new", "set-param", "add-param", "rm-param", "add-part", "rm-part", "add-feature",
+           "update-feature", "rm-feature", "add-export"]
+
+
+def _cad_cli(c: Call, args: list[str]) -> str:
+    import contextlib
+    import io
+    from ..threed import cad_cmd
+    from ..threed.cad_model import CadError
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            rc = cad_cmd.main(args, c.root)
+        except SystemExit as e:
+            raise ToolError(f"bad arguments: {buf.getvalue()}") from e
+        except CadError as e:  # a refused edit: nothing was written
+            raise ToolError(f"refused (nothing written): {e}") from e
+    return buf.getvalue().strip() + ("" if rc == 0 else f"\n(exit {rc})")
+
+
+@tool("apg_cad_edit",
+      "Inspect or edit a parametric CAD source (.cad.json, evaluated with build123d). The .cad.json is the source of "
+      "truth for CAD parts; meshes, STEP and 3MF are derived. Every edit is validated (nothing is written if the model "
+      "would become invalid) and then regenerates incrementally: only parts whose resolved inputs changed rebuild, only "
+      "exports holding a changed part are rewritten. `op` + `args` mirror `apgl cad <op> <file> <args>`: "
+      "inspect | impact <param>... | new [--param k=v] | set-param k=v... | add-param <name> <value|expr> [--min N] "
+      "[--max N] | rm-param <name> | add-part <name> [--material PLA --color #RRGGBB] | rm-part <name> | "
+      "add-feature <part> '<json>' [--before id] | update-feature <part> <id> '<json patch>' | rm-feature <part> <id> | "
+      "add-export <out.3mf|.step|.brep|.stl> [--parts A,B] [--into template.3mf]. Add `--no-build` to skip regeneration. "
+      "Feature ops (strings are expressions over parameter names): box{size:[x,y,z]} cylinder{radius,height} "
+      "sphere{radius} cone{radius1,radius2,height} extrude{profile:{kind:rect,size}|{kind:circle,radius}|"
+      "{kind:polygon,points},height} — primitives sit centred on z=0, then at:[x,y,z] rotate:[rx,ry,rz] "
+      "mode:add|subtract|intersect; hole{radius,at:[x,y],depth?} fillet{radius,select?} chamfer{length,select?} "
+      "(select all|edges|X|edges|Y|edges|Z|>Z|<Z|>X|<X|>Y|<Y) shell{thickness,select?} mirror{plane:XY|YZ|XZ} "
+      "union|subtract|intersect{part} import{file:.step|.brep} script{code,inputs:{params,parts,files}} (opaque: sees "
+      "only its declared inputs as P/PARTS/FILES and `current`, sets `result`). "
+      "Example: add-feature Case '{\"op\":\"fillet\",\"radius\":\"wall/2\",\"select\":\"edges|Z\"}'",
+      {"file": s(".cad.json path", True), "op": s("operation", True, enum=CAD_OPS), "args": arr("remaining CLI arguments")},
+      fs_paths=["file"], timeout_ms=1_200_000, bundle="3d")
+def apg_cad_edit(c: Call):
+    op = c.need("op")
+    if op not in CAD_OPS:
+        raise ToolError(f"op must be one of {CAD_OPS}")
+    return _cad_cli(c, [op, str(_p(c, "file")), *(c.get("args") or [])])
+
+
+@tool("apg_cad_build",
+      "Regenerate a .cad.json: builds every part (or `parts`) with build123d, reusing cached B-Rep for parts whose "
+      "inputs did not change, and rewrites its declared exports (3MF/STEP/BREP/STL) that hold a changed part. Reports "
+      "built vs cached parts, B-Rep stats (solids, valid, closed, volume, dims) and parameter bound violations. "
+      "Rescan (apg_scan) after committing.",
+      {"file": s(".cad.json path", True), "parts": arr("only these parts (and what they depend on)"),
+       "force": s('"true" to rewrite every export'), "json": s('"true" for the JSON report')},
+      fs_paths=["file"], timeout_ms=1_200_000, bundle="3d")
+def apg_cad_build(c: Call):
+    from ..threed.cad_build import build
+    from ..threed.cad_model import CadError
+    try:
+        rep = build(_p(c, "file"), c.root, parts=c.get("parts"), force_exports=c.get("force") == "true")
+    except CadError as e:
+        raise ToolError(str(e)) from e
+    return json.dumps(rep.as_dict(), indent=2) if c.get("json") == "true" else rep.render()
+
+
+@tool("apg_cad_export",
+      "Export parts of a .cad.json (default: all) to .3mf (tessellated in mm; `into` updates an existing slicer project, "
+      "e.g. a Bambu Studio template, keeping its plates/settings and other objects), .step/.stp, .brep or .stl. 3MF "
+      "exports record apgl:source per package and per object, so the graph links Asset and Object -[DerivedFrom]-> the CAD "
+      "source. Prefer declaring exports (apg_cad_edit add-export) so regeneration keeps them current.",
+      {"file": s(".cad.json path", True), "out": s("output path", True), "parts": arr("part names"),
+       "into": s("existing .3mf to update")}, fs_paths=["out"], timeout_ms=1_200_000, bundle="3d")
+def apg_cad_export(c: Call):
+    from ..threed import cad_model
+    from ..threed.cad_build import Evaluator, export
+    into = c.get("into")
+    try:
+        m = cad_model.load(_p(c, "file"))
+        return export(Evaluator(m, c.root), m, c.get("parts") or m.part_order(), _p(c, "out"),
+                      into=(c.root / into) if into else None)
+    except cad_model.CadError as e:
+        raise ToolError(str(e)) from e

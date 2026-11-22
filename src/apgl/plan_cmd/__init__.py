@@ -25,10 +25,10 @@ from .. import paths, session, specs
 from ..config import ApgConfig
 from ..layers.catalog import is_authored
 
-KINDS = ["module", "file", "struct", "function", "asset", "object"]
+KINDS = ["module", "file", "struct", "function", "asset", "object", "parameter"]
 VERBS = {"creates": "create", "modifies": "modify", "deletes": "delete", "moves": "move", "renames": "rename"}
 OP_LABEL = {"module": "Module", "file": "File", "struct": "Struct", "function": "Function", "asset": "Asset",
-            "object": "Object"}
+            "object": "Object", "parameter": "Parameter"}
 
 
 class PlanError(RuntimeError):

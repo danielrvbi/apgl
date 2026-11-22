@@ -43,6 +43,11 @@ NODE_TABLES: dict[str, list[tuple[str, str]]] = {
     "Plate": ASSET_PART_COLS + [("number", "INT64")],
     "PrintProfile": ASSET_PART_COLS + [("layer_height", "DOUBLE"), ("infill", "STRING"), ("printer", "STRING"),
                                        ("filament", "STRING")],
+    # --- parametric CAD (.cad.json via build123d; 3d bundle). CAD parts are `Object`s (obj_type cad_part).
+    "Parameter": ASSET_PART_COLS + [("value", "DOUBLE"), ("expr", "STRING"), ("min", "DOUBLE"), ("max", "DOUBLE")],
+    "Feature": ASSET_PART_COLS + [("op", "STRING"), ("position", "INT64"), ("mode", "STRING")],
+    "Solid": ASSET_PART_COLS + [("solids", "INT64"), ("faces", "INT64"), ("edges", "INT64"), ("volume", "DOUBLE"),
+                                ("area", "DOUBLE"), ("valid", "BOOLEAN"), ("closed", "BOOLEAN")],
     # --- authored durable (apg/layers/**)
     "Requirement": [("id", "STRING"), ("title", "STRING"), ("body", "STRING"), ("feature", "STRING"),
                     ("properties", "STRING"), ("updated", "INT64")],
@@ -72,9 +77,9 @@ NODE_TABLES: dict[str, list[tuple[str, str]]] = {
 
 CODE_LABELS = ["Module", "File", "Struct", "Function"]
 ASSET_LABELS = ["Asset", "Scene", "Collection", "Object", "Mesh", "Modifier", "Material", "BuildItem", "Plate",
-                "PrintProfile"]
+                "PrintProfile", "Parameter", "Feature", "Solid"]
 # Implementation-tier labels a Component may claim / a Note may detail / a task may touch.
-IMPL_LABELS = CODE_LABELS + ["Asset", "Object", "Mesh"]
+IMPL_LABELS = CODE_LABELS + ["Asset", "Object", "Mesh", "Parameter"]
 AUTHORED_LABELS = ["Requirement", "Stakeholder", "Entity", "System", "Container", "Component", "User",
                    "DomainGroup", "Value", "Service", "Person", "Actor", "Role", "Constraint"]
 PLAN_LABELS = ["Plan", "PlanPhase", "Task"]
@@ -99,7 +104,7 @@ _rel("Contains", [
     ("Language", "Asset"), ("Asset", "Scene"), ("Asset", "Object"), ("Asset", "Mesh"), ("Asset", "Material"),
     ("Asset", "BuildItem"), ("Asset", "Plate"), ("Asset", "PrintProfile"), ("Asset", "Collection"),
     ("Scene", "Collection"), ("Scene", "Object"), ("Collection", "Collection"), ("Collection", "Object"),
-    ("Object", "Object"),
+    ("Object", "Object"), ("Asset", "Parameter"), ("Asset", "Feature"), ("Asset", "Solid"),
 ])
 _rel("Calls", [("Function", "Function"), ("Service", "Service"), ("Actor", "Service")])
 _rel("Uses", [("Function", "Struct"), ("Struct", "Struct"), ("Struct", "File"), ("Person", "Component")])
@@ -128,7 +133,12 @@ _rel("UsesMaterial", [("Object", "Material"), ("Mesh", "Material")])
 _rel("Builds", [("BuildItem", "Object")])
 _rel("OnPlate", [("BuildItem", "Plate"), ("Object", "Plate")])
 _rel("ConfiguredBy", [("Asset", "PrintProfile"), ("Plate", "PrintProfile")])
-_rel("DerivedFrom", [("Asset", "Asset")])
+_rel("DerivedFrom", [("Asset", "Asset"), ("Object", "Object")])
+# parametric CAD: the feature tree and its declared dependencies
+_rel("HasFeature", [("Object", "Feature")])
+_rel("UsesParameter", [("Feature", "Parameter"), ("Parameter", "Parameter")])
+_rel("DependsOn", [("Feature", "Object"), ("Feature", "Asset")])
+_rel("HasSolid", [("Object", "Solid")])
 
 # Transient task edges (apg SCHEMA.md phase 4) + the 3D operation edges.
 TASK_OP_KINDS = {
@@ -138,6 +148,7 @@ TASK_OP_KINDS = {
     "Function": ["Create", "Modify", "Delete", "Move", "Rename"],
     "Asset": ["Create", "Modify", "Delete", "Move", "Rename"],
     "Object": ["Create", "Modify", "Delete", "Rename"],
+    "Parameter": ["Create", "Modify", "Delete", "Rename"],
 }
 TASK_EDGE_TABLES: list[str] = ["AssignedTo", "Implements", "Target"]
 _rel("AssignedTo", [("Task", "Agent")], props=False)
@@ -161,6 +172,7 @@ WIRE_TO_REL: dict[str, str] = {
     "assigned-to": "AssignedTo", "implements": "Implements", "target": "Target",
     "has_mesh": "HasMesh", "has_modifier": "HasModifier", "uses_material": "UsesMaterial",
     "builds": "Builds", "on_plate": "OnPlate", "configured_by": "ConfiguredBy", "derived_from": "DerivedFrom",
+    "has_feature": "HasFeature", "uses_parameter": "UsesParameter", "depends_on": "DependsOn", "has_solid": "HasSolid",
 }
 for _label, _ops in TASK_OP_KINDS.items():
     for _op in _ops:

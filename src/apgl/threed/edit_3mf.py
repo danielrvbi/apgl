@@ -270,10 +270,41 @@ def op_merge(out: str, inputs: list[str], unit: str = "millimeter") -> str:
     return f"merged {n} build items from {len(inputs)} packages into {out}"
 
 
-def from_mesh_dump(out: str, dump: dict, source_rel: str | None, base: str | None = None) -> str:
-    """Builds/updates a 3MF from export_mesh.py output (mm, world space). With
-    `base`, objects are replaced in (or added to) that existing package so its
-    slicer settings, plates and thumbnails are kept."""
+def set_object_metadata(m: ThreeMF, oid: str, key: str, value: str) -> None:
+    """3MF core object metadata (`<metadatagroup>` is the object's first child)."""
+    o = m.objects[(m.root_part, oid)]
+    grp = o.elem.find(q("metadatagroup"))
+    if grp is None:
+        grp = ET.Element(q("metadatagroup"))
+        o.elem.insert(0, grp)
+    el = next((e for e in grp.findall(q("metadata")) if e.get("name") == key), None)
+    if el is None:
+        el = ET.SubElement(grp, q("metadata"), {"name": key})
+    el.text = value
+    o.metadata[key] = value
+
+
+SOURCE_KEYS = ("apgl:source", "apg3d:source")  # legacy pre-rename exports
+
+
+def sources_of(m: ThreeMF) -> list[str]:
+    """The source assets a package was exported from (a set, comma-separated)."""
+    out: list[str] = []
+    for k in SOURCE_KEYS:
+        for s in (m.metadata.get(k) or "").split(","):
+            if s.strip() and s.strip() not in out:
+                out.append(s.strip())
+    return out
+
+
+def from_mesh_dump(out: str, dump: dict, source_rel: str | None, base: str | None = None,
+                   source_digest: str | None = None) -> str:
+    """Builds/updates a 3MF from a mesh dump (mm, world space): export_mesh.py
+    output for Blender, `cad_build.mesh_dump` for CAD. With `base`, objects are
+    replaced in (or added to) that existing package so its slicer settings,
+    plates, thumbnails and other-source objects are kept. Every object records
+    its source object (`apgl:source` object metadata = `<asset>::<object>`), the
+    package the union of its source assets, so the graph links both levels."""
     if base and Path(base).exists():
         m = ThreeMF.load(base)
         m.path = Path(out)
@@ -286,10 +317,28 @@ def from_mesh_dump(out: str, dump: dict, source_rel: str | None, base: str | Non
     for ob in dump["objects"]:
         v = np.array(ob["vertices"], dtype=float).reshape(-1, 3)
         t = np.array(ob["triangles"], dtype=np.int64).reshape(-1, 3)
-        oid = add_mesh_object(m, ob["name"], v / m.scale_mm(), t)
+        tf = None
+        if ob.get("transform") is not None:  # build-item placement (mm), keeps the mesh in model coordinates
+            tf = np.array(ob["transform"], dtype=float).reshape(4, 4)
+            tf[:3, 3] /= m.scale_mm()
+        oid = add_mesh_object(m, ob["name"], v / m.scale_mm(), t, transform=tf)
+        src_obj = ob.get("source") or (f"{source_rel}::{ob['name']}" if source_rel else None)
+        if src_obj:
+            set_object_metadata(m, oid, "apgl:source", src_obj)
         if ob.get("material"):
             op_set_material(m, ob["name"], ob["material"]["name"], ob["material"]["color"])
     if source_rel:
-        op_set_metadata(m, {"apgl:source": source_rel})
+        srcs = sources_of(m)
+        if source_rel not in srcs:
+            srcs.append(source_rel)
+        meta = {"apgl:source": ",".join(srcs)}
+        if source_digest:
+            try:
+                digests = json.loads(m.metadata.get("apgl:source_digests") or "{}")
+            except ValueError:
+                digests = {}
+            digests[source_rel] = source_digest
+            meta["apgl:source_digests"] = json.dumps(digests, sort_keys=True, separators=(",", ":"))
+        op_set_metadata(m, meta)
     m.save(out)
     return f"wrote {len(dump['objects'])} objects to {out}" + (f" (source {source_rel})" if source_rel else "")

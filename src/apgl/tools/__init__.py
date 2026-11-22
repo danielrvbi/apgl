@@ -30,6 +30,7 @@ class ToolDef:
     fn: Callable
     fs_paths: list[str] = field(default_factory=list)
     timeout_ms: int | None = None
+    bundle: str | None = None  # optional sub-bundle that ships this tool (None = core)
 
     def spec(self) -> dict:
         props = {"directory": DIRECTORY_PARAM}
@@ -55,9 +56,9 @@ REGISTRY: dict[str, ToolDef] = {}
 
 
 def tool(name: str, description: str, params: dict | None = None, fs_paths: list[str] | None = None,
-         timeout_ms: int | None = None):
+         timeout_ms: int | None = None, bundle: str | None = None):
     def deco(fn):
-        REGISTRY[name] = ToolDef(name, description, params or {}, fn, fs_paths or [], timeout_ms)
+        REGISTRY[name] = ToolDef(name, description, params or {}, fn, fs_paths or [], timeout_ms, bundle)
         return fn
     return deco
 
@@ -84,8 +85,13 @@ def load_all() -> dict[str, ToolDef]:
     return REGISTRY
 
 
-def specs_json() -> str:
-    tools = [t.spec() for t in sorted(load_all().values(), key=lambda t: t.name)]
+def enabled(bundles=None) -> dict[str, ToolDef]:
+    """The tools a project with these bundles gets (None = every tool)."""
+    return {n: t for n, t in load_all().items() if bundles is None or t.bundle is None or t.bundle in bundles}
+
+
+def specs_json(bundles=None) -> str:
+    tools = [t.spec() for t in sorted(enabled(bundles).values(), key=lambda t: t.name)]
     return json.dumps({"tools": tools}, indent=2) + "\n"
 
 
@@ -126,6 +132,11 @@ def run(name: str) -> int:
     start = inp.get("directory") or os.getcwd()
     try:
         root = paths.find_root(start)
+        if t.bundle:
+            from ..config import project_bundles
+            if t.bundle not in project_bundles(root):
+                raise ToolError(f"{name} belongs to the `{t.bundle}` bundle, which this project has not enabled "
+                                f"(`uv run apgl init --bundle {t.bundle}`)")
         out = t.fn(Call(root, inp, payload.get("agent") or paths.env("AGENT", ""),
                         payload.get("sessionID") or paths.env("SESSION", "")))
     except ToolError as e:

@@ -1,6 +1,6 @@
 [project]
 name = "apgl"
-version = "0.2.0"
+version = "0.3.0"
 description = "Project-local program/asset graph for opencode (an apg rebuild): code, docs, agents and 3D assets (.blend/.3mf)"
 readme = "README.md"
 license = "MIT"
@@ -13,6 +13,8 @@ dependencies = [
 
 [project.optional-dependencies]
 mesh = ["trimesh>=4.4"]
+# the `3d` sub-bundle (`apgl init --bundle 3d`): parametric CAD (build123d/OpenCascade) + mesh tooling
+3d = ["trimesh>=4.4", "build123d>=0.9"]
 
 [project.scripts]
 apgl = "apgl.cli:main"
@@ -34,4 +36,5 @@ markers = [
   "int: wires several modules, real DB in tmp",
   "e2e: drives the CLI end to end in a scratch git repo",
   "blender: requires a Blender executable (APGL_BLENDER or config)",
+  "cad: requires build123d (the 3d extra)",
 ]

@@ -75,6 +75,8 @@ def export_3mf(blend: Path, out: Path, objects: list[str] | None, root: Path | N
     if not dump["objects"]:
         raise BlenderError("nothing to export (no visible mesh objects)")
     src = paths.rel(root, blend) if root else str(blend)
+    for ob in dump["objects"]:
+        ob.setdefault("source", f"{src}::{ob['name']}")
     return from_mesh_dump(str(out), dump, src, base=str(base) if base else None)
 
 

@@ -89,12 +89,12 @@ def apg_project(c: Call):
 
 
 @tool("apg_agent_scaffold", "agent-builder only: render a 3D code-writer agent (kind blend → headless-Blender .blend work; "
-      "threemf → .3mf print-project work) with deny-by-default, worktree-rooted grants over the given roots (default: "
+      "threemf → .3mf print-project work; cad → parametric .cad.json CAD through build123d) with deny-by-default, worktree-rooted grants over the given roots (default: "
       "every target's include roots). Writes `file` (.opencode/agents/<name>-implementer.md) on the main checkout; "
       "commit it, then the navigator rebases/rescans and the user restarts opencode.",
-      {"kind": s("blend | threemf", True, enum=["blend", "threemf"]),
+      {"kind": s("blend | threemf | cad", True, enum=["blend", "threemf", "cad"]),
        "file": s(".opencode/agents/<name>-implementer.md", True), "roots": arr("model folders the agent owns")},
-      fs_paths=["file"])
+      fs_paths=["file"], bundle="3d")
 def apg_agent_scaffold(c: Call):
     import re
     from ..agents import render_implementer

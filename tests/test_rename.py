@@ -15,7 +15,7 @@ sys.path.insert(0, str(REPO / "testdata"))
 import make_3mf  # noqa: E402
 
 LEGACY_OK = {"src/apgl/paths.py", "src/apgl/install.py", "src/apgl/kit/lib/apgl.ts",
-             "src/apgl/scanners/threemf.py", "README.md", "tests/test_rename.py"}
+             "src/apgl/threed/edit_3mf.py", "README.md", "tests/test_rename.py"}
 
 
 def sha(b: bytes) -> str:
@@ -53,7 +53,7 @@ def test_migrates_apg3d_install(repo):
     assert not (repo / paths.LEGACY_MANIFEST).exists() and (repo / paths.MANIFEST).exists()
     agents_md = (repo / "AGENTS.md").read_text()
     assert agents_md.startswith("# Mine\n\nkeep\n") and agents_md.count(install.BEGIN) == 1 and "apg3d:begin" not in agents_md
-    assert json.loads((repo / "apg/config.json").read_text())["version"] == VERSION == "0.2.0"
+    assert json.loads((repo / "apg/config.json").read_text())["version"] == VERSION == "0.3.0"
     assert (repo / ".gitignore").read_text().count("apg/.trans/") == 1  # no duplicate entries
     assert any("migrated the apg3d install" in m for m in msgs)
     install.uninstall(repo, log=lambda *_: None)

@@ -28,23 +28,41 @@ from pathlib import Path
 
 from . import paths
 
+# Optional sub-bundles of an apgl install (`apgl init --bundle 3d`). Core is always on.
+BUNDLES = ("3d",)
+THREED_SCANNERS = ("3mf", "blend", "cad")
+
+CORE_TARGET = {"name": "project", "include": ["**"], "exclude": ["**/node_modules/**", "**/dist/**", "**/build/**"]}
+THREED_TARGET = {
+    "name": "models",
+    "include": ["models/**"],
+    "exclude": ["**/archive/**", "**/*.blend1"],
+    "scanners": list(THREED_SCANNERS),
+}
+
 DEFAULT_CONFIG: dict = {
     "default": "src",
     "types": [
         {"name": "test", "globs": ["tests/**", "**/tests/**", "**/test_*.py", "**/*_test.go", "**/*.test.ts"]},
     ],
-    "blender": None,
+    "bundles": [],
     "frontend_dir": None,
-    "default_target": "models",
-    "targets": [
-        {
-            "name": "models",
-            "include": ["models/**"],
-            "exclude": ["**/archive/**", "**/*.blend1"],
-            "scanners": ["3mf", "blend"],
-        }
-    ],
+    "default_target": "project",
+    "targets": [CORE_TARGET],
 }
+
+
+def default_config(bundles: list[str]) -> dict:
+    """A fresh `apg/config.json` for the selected bundles."""
+    import copy
+    d = copy.deepcopy(DEFAULT_CONFIG)
+    d["bundles"] = sorted(bundles)
+    if "3d" in bundles:
+        d["blender"] = None
+        d["targets"] = [copy.deepcopy(THREED_TARGET)]
+        d["default_target"] = "models"
+    return d
+
 
 TARGET_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
@@ -129,6 +147,10 @@ class ApgConfig:
     default_target: str | None = None
     targets: list[Target] = field(default_factory=list)
     version: str | None = None
+    bundles: list[str] = field(default_factory=list)
+
+    def has(self, bundle: str) -> bool:
+        return bundle in self.bundles
 
     @classmethod
     def from_dict(cls, d: dict) -> "ApgConfig":
@@ -156,6 +178,7 @@ class ApgConfig:
             default_target=d.get("default_target") or (names[0] if names else None),
             targets=targets,
             version=d.get("version"),
+            bundles=config_bundles(d),
         )
 
     @classmethod
@@ -192,10 +215,36 @@ class ApgConfig:
         return mac if Path(mac).exists() else None
 
 
+def config_bundles(d: dict) -> list[str]:
+    """The enabled bundles. A config without the key predates bundles (apgl < 0.3,
+    which always carried the 3D workflows), so it reads as `3d`."""
+    if "bundles" not in d:
+        return ["3d"] if d else []
+    return [b for b in d.get("bundles") or [] if b in BUNDLES]
+
+
+def project_bundles(root: Path | None) -> list[str]:
+    """Bundles of the project at `root` (none when there is no config)."""
+    if root is None:
+        return []
+    p = root / paths.CONFIG
+    try:
+        d = json.loads(p.read_text())
+    except (FileNotFoundError, ValueError):
+        return []
+    return config_bundles(d) if isinstance(d, dict) else []
+
+
+def require_bundle(root: Path | None, bundle: str, what: str) -> None:
+    if bundle not in project_bundles(root):
+        raise RuntimeError(f"{what} needs the `{bundle}` bundle; enable it with `uv run apgl init --bundle {bundle}`"
+                           + (" (and `uv add --dev 'apgl[3d]'`)" if bundle == "3d" else ""))
+
+
 # ---------------------------------------------------------------- code_type
 
 STRUCTURAL_LANGUAGES = {"md", "sh", "yaml", "json", "toml", "xml", "dockerfile", "makefile", "ini", "sln", "misc"}
-THREED_LANGUAGES = {"3mf", "blend"}
+THREED_LANGUAGES = {"3mf", "blend", "cad"}
 
 
 def classify_code_type(path: str, fqn: str, language: str, cfg: ApgConfig | None) -> str:

@@ -159,6 +159,11 @@ def select_frontends(target: Target, files: list[str], fes: dict[str, Frontend],
     wanted = languages or target.scanners
     if wanted:
         missing = [l for l in wanted if l not in fes]
+        from .config import THREED_SCANNERS
+        gated = [l for l in missing if l in THREED_SCANNERS]
+        if gated:
+            raise ValueError(f"target {target.name}: scanners {', '.join(gated)} belong to the `3d` bundle; enable it "
+                             f"with `uv run apgl init --bundle 3d` (and `uv add --dev 'apgl[3d]'`)")
         if missing:
             raise ValueError(f"target {target.name}: no frontend for {', '.join(missing)} "
                              f"(available: {', '.join(sorted(fes))}; set apg/config.json `frontend_dir` for apg's code frontends)")
@@ -273,7 +278,7 @@ def scan_target(root: Path, cfg: ApgConfig, target: Target, force: bool = False,
         reanchor(root, db)
         return f"target {target.name}: up to date ({len(files)} files) -> {paths.rel(root, db)}"
 
-    fes = all_frontends(cfg.frontend_dir)
+    fes = all_frontends(cfg.frontend_dir, cfg.bundles)
     chosen = select_frontends(target, [f for f in files if f not in agents], fes, list(languages))
     if agents and "agent" not in [f.lang for f in chosen]:
         chosen.append(fes["agent"])

@@ -6,7 +6,7 @@ risk. You review; you never edit, never slice, never run Blender scripts.
 
 ## Permissions
 Read-only graph tools (code + `apg_targets`, `apg_assets`, `apg_asset`, `apg_objects`, `apg_object`,
-`apg_print_profile`), plan readers, `apg_mesh_check`, `apg_review`, `apg_review_add`,
+`apg_print_profile`, `apg_cad_params`), plan readers, `apg_mesh_check`, `apg_review`, `apg_review_add`,
 `apg_review_resolve`, `apg_review_reject`; shell `ls *`, `pwd`, `cd *` and read-only git.
 
 ## Process
@@ -16,7 +16,9 @@ re-check negatives; never fabricate; tool failures stop and report; graph state 
 
 ### Checklist (per changed print asset and every object on its build plate)
 1. **Geometry:** `apg_mesh_check {file}` — manifold, watertight (consistent normals), no degenerate
-   triangles, non-zero volume. A `.blend` source is checked too (`apg_mesh_check` evaluates modifiers).
+   triangles, non-zero volume. A `.blend` source is checked too (`apg_mesh_check` evaluates modifiers);
+   a `.cad.json` or `.step` source is checked as B-Rep as well (valid, closed shells, one solid per
+   part unless declared, parameter bounds, the part's `expect` dims).
 2. **Placement:** every build item on the bed (min z = 0), inside the build volume (profile
    `printable_area`/`printable_height`, the printer model, or the bed the spec states), printable flag
    as intended, plates as planned.
@@ -27,7 +29,8 @@ re-check negatives; never fabricate; tool failures stop and report; graph state 
 5. **Slicer profile:** layer height, infill, walls, supports, filament/material and printer match the
    requirements (`apg_print_profile {path, key}` for specific keys).
 6. **Provenance:** a `.3mf` `DerivedFrom` a `.blend` was re-exported after the last `.blend` change
-   (compare commits with `git log` on both paths).
+   (compare commits with `git log` on both paths); a `.3mf` derived from a `.cad.json` carries the CAD
+   file's current digest (`apg_cad_params` derived edges' `source_digest` vs the asset's `digest`).
 Findings → `apg_review_add <asset or object FQN> --body "…"` (the number, the limit, the smallest
 fix). Resolve correct fixes; reject the rest.
 

@@ -40,7 +40,15 @@ def repo(tmp_path, home):
 
 @pytest.fixture
 def project(repo):
-    """An initialised apgl project whose default `models` target covers models/**."""
+    """An initialised apgl project with the `3d` bundle; its default `models` target covers models/**."""
+    from apgl import install
+    install.init(repo, log=lambda *_: None, bundles=["3d"])
+    return repo
+
+
+@pytest.fixture
+def core_project(repo):
+    """An initialised core-only apgl project (no bundles)."""
     from apgl import install
     install.init(repo, log=lambda *_: None)
     return repo

@@ -123,4 +123,4 @@ def test_build_db_and_query(tmp_path):
 def test_ddl_covers_every_wire_rel():
     for wire, rel in model.WIRE_TO_REL.items():
         assert rel in model.REL_TABLES, wire
-    assert len(model.TASK_EDGE_TABLES) == 3 + 20 + 5 + 4
+    assert len(model.TASK_EDGE_TABLES) == 3 + 20 + 5 + 4 + 4  # + Parameter create|modify|delete|rename

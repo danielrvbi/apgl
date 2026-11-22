@@ -30,6 +30,7 @@ SCAN_HEAD = "scan/HEAD"
 PART_LABELS = {
     "scene": "Scene", "collection": "Collection", "object": "Object", "mesh": "Mesh", "modifier": "Modifier",
     "material": "Material", "build_item": "BuildItem", "plate": "Plate", "print_profile": "PrintProfile",
+    "parameter": "Parameter", "feature": "Feature", "solid": "Solid",
 }
 PART_TYPED = {
     "Object": ["obj_type", "dims_x", "dims_y", "dims_z"],
@@ -39,9 +40,12 @@ PART_TYPED = {
     "BuildItem": ["printable", "transform"],
     "Plate": ["number"],
     "PrintProfile": ["layer_height", "infill", "printer", "filament"],
+    "Parameter": ["value", "expr", "min", "max"],
+    "Feature": ["op", "position", "mode"],
+    "Solid": ["solids", "faces", "edges", "volume", "area", "valid", "closed"],
 }
 PLANNED_KINDS = {"module": "Module", "file": "File", "struct": "Struct", "function": "Function",
-                 "asset": "Asset", "object": "Object"}
+                 "asset": "Asset", "object": "Object", "parameter": "Parameter"}
 
 
 @dataclass
@@ -284,7 +288,7 @@ def ingest(records: Iterable[dict], opts: IngestOptions, prune: bool = True) -> 
             g.add_node(ident, "Asset", path=ident, format=r.get("format") or lang, units=r.get("units"),
                        generator=r.get("generator"), size_bytes=r.get("size_bytes"),
                        code_type=classify_code_type(ident, ident, lang or r.get("format", ""), cfg),
-                       properties=_props(r.get("properties")), status=None)
+                       properties=_props(r.get("properties")), status=r.get("status"))
             if lang:
                 g.add_edge("Contains", lang, ident, properties="{}")
         elif t == "part":
@@ -311,7 +315,7 @@ def ingest(records: Iterable[dict], opts: IngestOptions, prune: bool = True) -> 
                 cols["transform"] = " ".join(str(x) for x in cols["transform"])
             g.add_node(fqn, label, path=asset, name=r.get("name") or key,
                        code_type=g.nodes[asset]["code_type"], properties=_props(r.get("properties")),
-                       status=None, **cols)
+                       status=r.get("status"), **cols)
         # ------------------------------------------------- authored / transient
         elif t == "planned_node":
             label = PLANNED_KINDS.get(r.get("kind", ""))

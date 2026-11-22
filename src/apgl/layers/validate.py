@@ -16,7 +16,7 @@ ENTITY_KINDS = ["entity", "event"]
 ROLE_APPLIES_TO = ["container", "component", "both"]
 # Bare scan Language identities an implementation constraint may `applies-to`.
 LANGUAGE_ROOTS = ["go", "rust", "ts", "js", "py", "java", "cpp", "csharp", "cobol", "md", "sh", "yaml", "json",
-                  "toml", "xml", "dockerfile", "makefile", "ini", "sln", "misc", "agent", "3mf", "blend"]
+                  "toml", "xml", "dockerfile", "makefile", "ini", "sln", "misc", "agent", "3mf", "blend", "cad"]
 
 EDGE_KINDS = ["requires", "contains", "driven-by", "reads", "writes", "calls", "publishes", "subscribes",
               "realises", "is-role", "uses", "represents", "implemented-by", "details", "applies-to"]

@@ -11,13 +11,14 @@ rendered per project from its configured targets by `apg_agent_scaffold`.
 from __future__ import annotations
 
 import json
+import re
 from importlib import resources
 from pathlib import Path
 
 CODE_READ = ["apg_query", "apg_find_symbol", "apg_modules", "apg_module_files", "apg_module_structs", "apg_file_units",
              "apg_file_path", "apg_methods", "apg_struct", "apg_callers", "apg_callees", "apg_uses", "apg_unresolved",
              "apg_hunk", "apg_json"]
-THREED_READ = ["apg_targets", "apg_assets", "apg_asset", "apg_objects", "apg_object", "apg_print_profile"]
+THREED_READ = ["apg_targets", "apg_assets", "apg_asset", "apg_objects", "apg_object", "apg_print_profile", "apg_cad_params"]
 READ = CODE_READ + THREED_READ
 PLAN_READ = ["apg_plan", "apg_plan_phases", "apg_plan_tasks"]
 REVIEWER = ["apg_review", "apg_review_add", "apg_review_resolve", "apg_review_reject"]
@@ -26,12 +27,16 @@ SH_BASE = ["ls *", "pwd", "cd *"]
 SH_GIT_READ = ["git status *", "git diff *", "git log *", "git show *", "git branch --show-current"]
 SUITE = ["codebase-navigator", "spec-writer", "spec-review", "plan-writer", "plan-review",
          "implementation-phase-reviewer", "print-reviewer", "agent-builder", "migration-agent", "researcher"]
+# suite agents (and subagent grants) that only exist with an optional bundle
+AGENT_BUNDLE = {"print-reviewer": "3d"}
+BUILTIN_TOOLS = {"question", "todowrite", "webfetch", "websearch"}
 
 ROLES: dict[str, dict] = {
     "codebase-navigator": dict(
         mode="primary",
-        description="Navigate a project's code + 3D-asset graph (apgl) and orchestrate the staged spec → plan → implement → "
-                    "review → merge flow. Use for questions about models, assets, print readiness, code structure; to scan "
+        description="Navigate a project's code<!-- apgl:3d --> + 3D-asset<!-- /apgl:3d --> graph (apgl) and orchestrate the staged spec → plan → implement → "
+                    "review → merge flow. Use for questions about code structure, docs and configs<!-- apgl:3d -->, models, assets, "
+                    "print readiness<!-- /apgl:3d -->; to scan "
                     "targets; to start/merge a project; to turn an idea into a spec, a spec into a plan, and a plan into edits.",
         tools=READ + PLAN_READ + ["apg_project", "apg_session", "apg_node", "apg_edge", "apg_plan_render",
                                   "apg_plan_verify", "apg_review", "apg_review_action", "apg_spec_lint", "apg_mesh_check",
@@ -45,20 +50,20 @@ ROLES: dict[str, dict] = {
                "git branch --show-current", "git worktree list *", "git rebase *"],
     ),
     "spec-writer": dict(description="Authors the graph-native spec (requirements/domain/solution nodes, spine edges, "
-                                    "implemented-by claims on code and 3D assets) through apg_node/apg_edge in a session.",
+                                    "implemented-by claims on code<!-- apgl:3d --> and 3D assets<!-- /apgl:3d -->) through apg_node/apg_edge in a session.",
                         tools=READ + ["apg_node", "apg_edge", "apg_session", "apg_review", "apg_spec_lint"], shell=SH_BASE),
     "spec-review": dict(description="Reviews the durable spec against R1–R5, the spine and the scanned code/assets; "
                                     "attaches, resolves or rejects Feedback.",
                         tools=READ + PLAN_READ + REVIEWER + ["apg_spec_lint"], shell=SH_BASE),
     "plan-writer": dict(description="Turns the reviewed spec into a phased plan: phases, satisfies/gates, planned "
-                                    "implementation nodes (code, assets, objects) and tasks with one assigned agent and "
+                                    "implementation nodes (code<!-- apgl:3d -->, assets, objects, parameters<!-- /apgl:3d -->) and tasks with one assigned agent and "
                                     "operation edges, through apg_plan_add.",
                         tools=READ + PLAN_READ + ["apg_plan_add", "apg_review", "apg_spec_lint"], shell=SH_BASE),
     "plan-review": dict(description="Reviews the plan skeleton, each phase and the whole plan for coverage, gating, "
                                     "assignment and operation-edge validity; attaches, resolves or rejects Feedback.",
                         tools=READ + PLAN_READ + REVIEWER + ["apg_plan_verify", "apg_spec_lint"], shell=SH_BASE),
     "implementation-phase-reviewer": dict(
-        description="Reviews an implemented phase (code and 3D assets) against its plan and spec like the senior who gets "
+        description="Reviews an implemented phase (code<!-- apgl:3d --> and 3D assets<!-- /apgl:3d -->) against its plan and spec like the senior who gets "
                     "paged; completes the phase milestone or attaches Feedback; runs the final divergence review.",
         tools=READ + PLAN_READ + REVIEWER + ["apg_spec_lint", "apg_plan_complete", "apg_mesh_check", "todowrite"],
         shell=SH_BASE + ["wc *", "diff *", "stat *"] + SH_GIT_READ),
@@ -67,8 +72,8 @@ ROLES: dict[str, dict] = {
                     "profile vs requirements) using apg_mesh_check and the asset graph; attaches Feedback.",
         tools=READ + PLAN_READ + REVIEWER + ["apg_mesh_check"], shell=SH_BASE + SH_GIT_READ),
     "agent-builder": dict(
-        description="Scaffolds the repo's code-writer agents into .opencode/agents (incl. the 3D blend/threemf "
-                    "implementers via apg_agent_scaffold), the opencode.json agent→model map and AGENTS.md hygiene; "
+        description="Scaffolds the repo's code-writer agents into .opencode/agents<!-- apgl:3d --> (incl. the 3D cad/blend/threemf "
+                    "implementers via apg_agent_scaffold)<!-- /apgl:3d -->, the opencode.json agent→model map and AGENTS.md hygiene; "
                     "commits on main.",
         tools=["apg_query", "apg_find_symbol", "apg_modules", "apg_module_files", "apg_module_structs", "apg_file_units",
                "apg_file_path", "apg_targets", "apg_assets", "apg_session", "apg_agent_scaffold", "question", "todowrite"],
@@ -81,7 +86,8 @@ ROLES: dict[str, dict] = {
         tools=READ + ["apg_spec_lint", "apg_scan"], edit=["apg/layers/**"], read_layers=True,
         shell=SH_BASE + ["git status *", "git diff *", "git add *", "git commit *"]),
     "researcher": dict(
-        description="Answers one research question (a library, slicer, printer, material or Blender API fact) through "
+        description="Answers one research question (a library or API fact<!-- apgl:3d -->; a slicer, printer, material, Blender or "
+                    "build123d fact<!-- /apgl:3d -->) through "
                     "the read-only graph tools, files and the web; writes one markdown result under apg/.scratch/.",
         tools=READ + ["webfetch", "websearch"], edit=["apg/.scratch/*.md", "apg/.worktrees/*/apg/.scratch/*.md"],
         shell=[]),
@@ -131,16 +137,46 @@ def frontmatter(name: str, role: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def body(name: str) -> str:
-    return (resources.files("apgl") / "kit" / "agents" / f"{name}.md").read_text()
+_BUNDLE_BLOCK = re.compile(r"<!-- apgl:([a-z0-9]+) -->\n?(.*?)<!-- /apgl:\1 -->\n?", re.S)
 
 
-def render(name: str) -> str:
-    return frontmatter(name, ROLES[name]) + "\n" + body(name)
+def bundle_text(text: str, bundles=None) -> str:
+    """Keeps `<!-- apgl:<b> -->…<!-- /apgl:<b> -->` sections whose bundle is enabled
+    (markers removed) and drops the others. `None` = every bundle."""
+    return _BUNDLE_BLOCK.sub(lambda m: m.group(2) if bundles is None or m.group(1) in bundles else "", text)
 
 
-def suite() -> dict[str, str]:
-    return {f".opencode/agents/{n}.md": render(n) for n in SUITE}
+def for_bundles(role: dict, bundles=None) -> dict:
+    """The role with the tools and subagents of disabled bundles removed."""
+    if bundles is None:
+        return dict(role, description=bundle_text(role["description"], None))
+    from .tools import load_all
+    reg = load_all()
+
+    def on(tool: str) -> bool:
+        td = reg.get(tool)
+        return tool in BUILTIN_TOOLS or td is None or td.bundle is None or td.bundle in bundles
+
+    r = dict(role)
+    r["description"] = bundle_text(role["description"], bundles)
+    r["tools"] = [x for x in role.get("tools", []) if on(x)]
+    r["ask"] = [x for x in role.get("ask", []) if on(x)]
+    if role.get("subagents"):
+        r["subagents"] = [s for s in role["subagents"] if AGENT_BUNDLE.get(s) in (None, *bundles)]
+    return r
+
+
+def body(name: str, bundles=None) -> str:
+    return bundle_text((resources.files("apgl") / "kit" / "agents" / f"{name}.md").read_text(), bundles)
+
+
+def render(name: str, bundles=None) -> str:
+    return frontmatter(name, for_bundles(ROLES[name], bundles)) + "\n" + body(name, bundles)
+
+
+def suite(bundles=None) -> dict[str, str]:
+    names = [n for n in SUITE if bundles is None or AGENT_BUNDLE.get(n) in (None, *bundles)]
+    return {f".opencode/agents/{n}.md": render(n, bundles) for n in names}
 
 
 # ------------------------------------------------------------- 3D implementers
@@ -151,7 +187,14 @@ IMPL_SHELL = SH_BASE + ["git status *", "git diff *", "git log *", "git add *", 
 
 def implementer_role(kind: str, roots: list[str]) -> dict:
     roots = [r.strip("/") for r in roots if r.strip("/")] or ["models"]
-    if kind == "blend":
+    if kind == "cad":
+        exts = ["*.cad.json", "*.step", "*.stp", "*.brep", "*.3mf"]
+        tools = IMPL_COMMON + ["apg_cad_edit", "apg_cad_build", "apg_cad_export", "apg_cad_params"]
+        deny_exts = ["*.blend"]
+        desc = (f"Implements plan tasks on parametric CAD (.cad.json) under {', '.join(roots)} through build123d "
+                "(apg_cad_edit/build/export: parameters, features, exports to STEP/3MF); commits once per task; "
+                "marks done only after the rescan.")
+    elif kind == "blend":
         exts = ["*.blend", "*.3mf", "*.py"]
         tools = IMPL_COMMON + ["apg_blend_run", "apg_blend_new", "apg_blend_export"]
         deny_exts = []
@@ -170,7 +213,7 @@ def implementer_role(kind: str, roots: list[str]) -> dict:
 
 
 def render_implementer(kind: str, roots: list[str], name: str | None = None) -> tuple[str, str]:
-    name = name or f"{kind if kind == 'blend' else 'threemf'}-implementer"
+    name = name or f"{kind if kind in ('blend', 'cad') else 'threemf'}-implementer"
     role = implementer_role(kind, roots)
     b = (resources.files("apgl") / "kit" / "templates" / f"{kind}-implementer.md").read_text()
     b = b.replace("{{ROOTS}}", ", ".join(f"`{r}/`" for r in roots)).replace("{{NAME}}", name)

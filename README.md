@@ -2,9 +2,10 @@
 
 A **project-local** rebuild of [apg](../apg) in Python: the program graph + opencode agent workflow,
 installed per project, over **targeted graphs** of whatever the project holds — code (through apg's
-own frontends), docs and configs, agent definitions, and first-class **3D assets**: `.blend` (via
-headless Blender) and `.3mf` (native), so an opencode agent team can spec, plan, generate, edit and
-print-check models next to everything else. (Formerly `apg3d`; `apgl init` migrates apg3d installs.)
+own frontends), docs and configs, agent definitions — and, with the optional **`3d` bundle**,
+first-class 3D assets: parametric CAD (`.cad.json`, evaluated with build123d/OpenCascade; STEP/BREP),
+`.blend` (via headless Blender) and `.3mf` (native), so an opencode agent team can spec, plan,
+generate, edit and print-check models next to everything else. (Formerly `apg3d`; `apgl init` migrates apg3d installs.)
 
 What changes compared to apg:
 
@@ -13,8 +14,8 @@ What changes compared to apg:
 | Install | Homebrew/`install.sh` binary on PATH | `uv add --dev apgl` in the project — nothing on PATH |
 | opencode suite | `apg init` writes `~/.config/opencode/{plugins,lib,agents}` and runs `bun install` there | `apgl init` writes only `<project>/.opencode/…`, `apg/`, an `AGENTS.md` block and `.gitignore` lines (manifest-tracked; `apgl uninstall` reverses it) |
 | Graph scope | the whole repo, one `apg/.trans/db.lbug` | named **targets** (include/exclude folder globs) → one graph each, `apg/.trans/graphs/<target>/db.lbug` |
-| Scanners | compiled per-language frontends | built-in `3mf`, `blend`, `agent`, structural (`md`, `json`, `yaml`, …) — and apg's own compiled frontends re-used unchanged via `frontend_dir` |
-| Tools | 38 hand-written TS plugins | one TS shim + a Python tool registry (50 tools), Cypher parameterised (`$param`) |
+| Scanners | compiled per-language frontends | built-in `agent`, structural (`md`, `json`, `yaml`, …), with the `3d` bundle `cad`, `3mf`, `blend` — and apg's own compiled frontends re-used unchanged via `frontend_dir` |
+| Tools | 38 hand-written TS plugins | one TS shim + a Python tool registry (40 core tools, 55 with the `3d` bundle), Cypher parameterised (`$param`) |
 | Agents | 9 suite agents | the same 9 (adapted) + `print-reviewer`, and `blend-`/`threemf-implementer` templates rendered per project |
 
 ## Install into a project
@@ -23,18 +24,35 @@ What changes compared to apg:
 cd my-print-project            # a git repo
 uv init --bare                 # if it has no pyproject.toml yet
 uv add --dev apgl --git <this repo>   # or: uv add --dev --editable ../apgl
-uv run apgl init              # project-local: apg/, .opencode/, AGENTS.md block, .gitignore
+uv run apgl init              # project-local: apg/, .opencode/, AGENTS.md block, .gitignore (core)
 git add -A && git commit -m "apgl"
 uv run apgl scan              # builds the default target's graph
 opencode                       # the codebase-navigator + apg_* tools are now available here only
 ```
 
+### The `3d` bundle (CAD + Blender + 3MF)
+
+Core installs carry no 3D surface. For model/print projects:
+
+```bash
+uv add --dev 'apgl[3d]' --git <this repo>   # build123d (OpenCascade) + trimesh
+uv run apgl init --bundle 3d                # sticky: later `apgl init` runs keep it
+```
+
+The bundle adds the `cad`/`3mf`/`blend` scanners (and a `models` target pinning them), the
+`apg_cad_*`/`apg_blend_*`/`apg_3mf_edit`/`apg_mesh_check` and 3D graph tools, the `print-reviewer`,
+the `cad`/`blend`/`threemf` implementer templates (`apg_agent_scaffold`), the 3D sections of
+AGENTS.md and the agent prompts (`<!-- apgl:3d -->` blocks), and the `apgl cad|blend|3mf|mesh`
+commands. `apgl init --no-bundle 3d` removes them again (your files and targets stay). A config
+written before bundles existed (apgl < 0.3) keeps 3D: `init` records `"bundles": ["3d"]`.
+
 `uv run apgl uninstall` removes exactly what `init` wrote (locally edited kit files are kept unless
 `--force`); `--purge` also removes `apg/` (your authored spec). Nothing is ever written to `$HOME` —
 Blender even gets a project-local HOME (`apg/.trans/blender-home`).
 
-Requirements: Python ≥ 3.12, git, [uv](https://docs.astral.sh/uv/), opencode 2.x, Blender (for
-`.blend`: `APGL_BLENDER`, `apg/config.json` `blender`, PATH, or the macOS app bundle).
+Requirements: Python ≥ 3.12, git, [uv](https://docs.astral.sh/uv/), opencode 2.x; for the `3d` bundle
+the `apgl[3d]` extra (build123d) and Blender for `.blend` (`APGL_BLENDER`, `apg/config.json`
+`blender`, PATH, or the macOS app bundle).
 
 ## Targets — targeted graphs
 
@@ -42,10 +60,11 @@ Requirements: Python ≥ 3.12, git, [uv](https://docs.astral.sh/uv/), opencode 2
 
 ```json
 {
-  "version": "0.1.0",
+  "version": "0.3.0",
+  "bundles": ["3d"],
   "default_target": "models",
   "targets": [
-    {"name": "models", "include": ["models/**"], "exclude": ["**/archive/**", "**/*.blend1"], "scanners": ["3mf", "blend"]},
+    {"name": "models", "include": ["models/**"], "exclude": ["**/archive/**", "**/*.blend1"], "scanners": ["3mf", "blend", "cad"]},
     {"name": "prints", "include": ["prints"], "scanners": ["3mf"]},
     {"name": "docs",   "include": ["docs/**"]},
     {"name": "code",   "include": ["src/**", "package.json"], "scanners": ["ts"]}
@@ -63,7 +82,7 @@ Requirements: Python ≥ 3.12, git, [uv](https://docs.astral.sh/uv/), opencode 2
 - Rescans are incremental: unchanged targets short-circuit on a content key; unchanged `.blend`/`.3mf`
   files replay cached facts from `<git-common-dir>/apgl/facts` (shared across worktrees).
 
-## The 3D graph
+## The 3D graph (`3d` bundle)
 
 ```
 Language(3mf|blend) -Contains-> Asset (fqn = repo path; format, units, generator, code_type model|print)
@@ -71,12 +90,68 @@ Asset -Contains-> Scene -Contains-> Collection -Contains-> Object -Contains-> Ob
 Object -HasMesh-> Mesh      (evaluated, world space, mm: vertices, triangles, dims_x/y/z, volume, manifold, watertight)
 Object -HasModifier-> Modifier (mod_type, position, params)     Object|Mesh -UsesMaterial-> Material (color)
 BuildItem (printable, transform) -Builds-> Object;  BuildItem -OnPlate-> Plate;  Asset|Plate -ConfiguredBy-> PrintProfile
-Asset(.3mf) -DerivedFrom-> Asset(.blend)    (exports record apgl:source)
+Asset(.3mf|.step) -DerivedFrom-> Asset(.blend|.cad.json)    Object(3mf) -DerivedFrom-> Object(blend|cad)
+                                            (exports record apgl:source per package and per object)
+Asset(.cad.json) -Contains-> Parameter(value, expr, min, max) | Feature | Solid
+Object(obj_type cad_part) -HasFeature-> Feature(op, position, mode)   Feature|Parameter -UsesParameter-> Parameter
+Feature -DependsOn-> Object (boolean/script input part) | Asset (imported STEP/BREP)
+Object -HasSolid-> Solid(solids, faces, edges, volume, area, valid, closed)   Object -HasMesh-> Mesh (tessellated)
+Asset(.step|.brep) -Contains-> Object -HasSolid-> Solid                       (one per solid)
 ```
 
 Part FQNs: `<asset>::<object name>`, `<asset>::mesh:<object>`, `<asset>::material:<name>`,
-`<asset>::build:<i>`, `<asset>::plate:<n>`, `<asset>::profile:<name>`, `<asset>::<object>#<modifier>`.
+`<asset>::build:<i>`, `<asset>::plate:<n>`, `<asset>::profile:<name>`, `<asset>::<object>#<modifier>`,
+and for CAD `<asset>::param:<name>`, `<asset>::<part>#<feature id>`, `<asset>::solid:<part>`.
+CAD parts are ordinary `Object`s, so spec claims, plan targets and 3MF provenance treat CAD and Blender
+objects alike — both can live in one print project with their identities intact.
 Authored spec claims parts directly: `solution.component.lid -[implemented-by]-> models/case.blend::Lid`.
+
+## Parametric CAD (`.cad.json`)
+
+The `.cad.json` is the native, editable CAD source; B-Rep, STEP, meshes and its 3MF exports are
+derived and regenerated, never hand-edited.
+
+```json
+{"format": "apgl-cad", "version": 1, "units": "mm",
+ "params": {"width": {"value": 40, "min": 20}, "wall": 2, "inner": {"expr": "width - 2*wall"}, "h": 20},
+ "parts": {
+   "Case": {"material": {"name": "PETG", "color": "#2266FF"}, "expect": {"max_dims": [256, 256, 256]},
+            "features": [
+              {"id": "body",   "op": "box", "size": ["width", "width", "h"]},
+              {"id": "cavity", "op": "box", "size": ["inner", "inner", "h"], "at": [0, 0, "wall"], "mode": "subtract"},
+              {"id": "round",  "op": "fillet", "radius": 1, "select": "edges|Z"}]},
+   "Clip": {"features": [{"id": "gen", "op": "script", "code": "result = Box(10, 5, P['wall'])",
+                          "inputs": {"params": ["wall"]}}]}},
+ "exports": [{"path": "prints/case.3mf", "parts": ["Case"], "into": "prints/bambu-template.3mf"},
+             {"path": "prints/case.step", "parts": ["Case"]}]}
+```
+
+- **Ops:** `box`, `cylinder`, `sphere`, `cone`, `extrude` (`rect`/`circle`/`polygon` profile) — centred
+  in x/y on z=0, then `at`/`rotate`, `mode` add|subtract|intersect; `hole`, `fillet`, `chamfer`
+  (`select` all, `edges|X|Y|Z`, `>Z`, `<Z`, …), `shell`, `mirror`; `union`/`subtract`/`intersect` with
+  another `part`; `import` a `.step`/`.brep`; `script` — opaque build123d code that sees only its
+  declared `inputs` (`P`, `PARTS`, `FILES`, `current`) and sets `result`. Any string where a number
+  goes is an expression over parameters.
+- **Dependencies are explicit:** parameter → parameter (expressions), feature → parameter / part /
+  file; scripts count only through their declared inputs. `apgl cad impact <file> <param>` gives the
+  transitive features, parts and exports a change touches.
+- **Incremental regeneration:** each part's cache key hashes its resolved features, upstream part keys
+  and imported file digests; built B-Rep is cached in `apg/.trans/cad/`. An edit rebuilds only parts
+  whose inputs changed and rewrites only exports holding them.
+- **3MF for Bambu Studio:** exports go through the same writer as Blender exports; `into` updates a
+  slicer project in place (plates, settings, thumbnails and other objects kept, same-named objects
+  replaced). Parts are laid out side by side on the plate centre (from the project's printer/bed, else
+  256 mm).
+
+```bash
+uv run apgl cad new models/case.cad.json --param width=40 --param wall=2
+uv run apgl cad add-part models/case.cad.json Case --material PETG --color '#2266FF'
+uv run apgl cad add-feature models/case.cad.json Case '{"op": "box", "size": ["width", "width", 20]}'
+uv run apgl cad add-export models/case.cad.json prints/case.3mf --parts Case --into prints/template.3mf
+uv run apgl cad set-param models/case.cad.json wall=3     # validates, regenerates what wall touches
+uv run apgl cad build|inspect|impact|export models/case.cad.json …
+uv run apgl mesh check models/case.cad.json                 # B-Rep valid/closed/solids/bounds + mesh checks
+```
 
 ## Editing 3D files
 
@@ -89,7 +164,9 @@ uv run apgl mesh check prints/case.3mf [--bed 256,256,256] [--angle 45] [--json]
 ```
 
 `mesh check` reports manifold/watertight, degenerate triangles, volume, overhang share, on-bed and
-fits-build-volume (from the slicer profile's printable area, a known printer model, or `--bed`).
+fits-build-volume (from the slicer profile's printable area, a known printer model, or `--bed`); for
+`.cad.json`/`.step`/`.brep` also B-Rep validity, closed shells, solid count, parameter bounds and a
+part's declared `expect` (`solids`, `max_dims`, `min_dims`).
 3MF edits keep every untouched zip entry byte-for-byte (thumbnails, Bambu/Prusa settings, extensions).
 
 ## Spec, plans, reviews, projects (apg's workflow, unchanged in shape)
