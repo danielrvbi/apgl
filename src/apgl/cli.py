@@ -11,7 +11,7 @@ from pathlib import Path
 from . import VERSION
 from .config import BUNDLES
 
-THREED_COMMANDS = {"blend", "3mf", "mesh", "cad"}
+THREED_COMMANDS = {"blend", "3mf", "mesh", "measure", "cad"}
 
 
 def _root(args) -> Path:
@@ -134,8 +134,10 @@ def build_parser() -> argparse.ArgumentParser:
         ("project", "project_cmd", "start|verify|merge|delete project worktrees"),
         ("session", "session", "start|save|end|abort|status the single-writer session"),
         ("blend", "threed.blend_cmd", "run|new|export-3mf|inspect .blend via headless Blender"),
-        ("3mf", "threed.threemf_cmd", "inspect|set-metadata|add-object|transform|set-material|set-profile|merge"),
+        ("3mf", "threed.threemf_cmd", "inspect|new|set-printer|bambu-layout|set-metadata|add-object|transform|set-material|"
+                                      "set-profile|merge"),
         ("mesh", "threed.mesh_cmd", "check printability / B-Rep validity of an asset (.3mf/.blend/.cad.json/.step)"),
+        ("measure", "threed.measure_cmd", "ray|section|pocket: wall thickness, pocket depth, feature size of a model"),
         ("cad", "threed.cad_cmd", "new|inspect|set-param|add-feature|build|export|impact on .cad.json (build123d)"),
     ]:
         s = sub.add_parser(name, help=hlp, add_help=False)

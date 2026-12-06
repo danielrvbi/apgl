@@ -199,6 +199,29 @@ def op_set_profile(m: ThreeMF, pairs: dict) -> str:
     return f"{name}: {', '.join(pairs)}"
 
 
+def partial_settings(settings: dict | None) -> dict:
+    """Keys a package set deliberately (`set-profile`, an apgl export) — not a full slicer stamp, whose values
+    belong to its old presets. These carry over as overrides when stock presets are stamped."""
+    if not settings or "print_settings_id" in settings:
+        return {}
+    from .slice import IDENTITY as PRESET_IDENTITY
+    return {k: v for k, v in settings.items() if k not in PRESET_IDENTITY}
+
+
+def op_set_printer(m: ThreeMF, printer: str, process: str, filaments: list[str], root: Path | None = None,
+                   colours: list[str] | None = None, bed_type: str | None = None, overrides: dict | None = None) -> str:
+    """Stamps a complete Bambu `project_settings.config` built from the installed stock presets
+    (see `bambu.export_project_settings`); deliberate `overrides` win over the preset values."""
+    from . import bambu
+    overrides = {**partial_settings(m.profiles.get("project")), **(overrides or {})}
+    settings, changed = bambu.project_settings(printer, process, filaments, root, colours, bed_type, overrides)
+    m.entries["Metadata/project_settings.config"] = json.dumps(settings, indent=4).encode()
+    m.profiles["project"] = settings
+    return (f"stamped {len(settings)} settings: printer {printer!r}, process {process!r}, "
+            f"filament(s) {', '.join(map(repr, settings.get('filament_settings_id') or filaments))}"
+            + (f"; overrides {', '.join(changed)}" if changed else ""))
+
+
 def op_add_object(m: ThreeMF, name: str, stl: str | None = None, from_3mf: str | None = None,
                   from_object: str | None = None, translate=None, build: bool = True) -> str:
     if stl:
@@ -357,3 +380,54 @@ def from_mesh_dump(out: str, dump: dict, source_rel: str | None, base: str | Non
         op_set_metadata(m, meta)
     m.save(out)
     return f"wrote {len(dump['objects'])} objects to {out}" + (f" (source {source_rel})" if source_rel else "")
+
+
+def op_bambu_layout(out: str, src: str, objects: list[str] | None = None, rename: dict | None = None,
+                    axis: int = 0, gap: float = 6.0, extruders: dict | None = None, title: str | None = None,
+                    printer: str | None = None, process: str | None = None, filaments: list[str] | None = None,
+                    colours: list[str] | None = None, bed_type: str | None = None, overrides: dict | None = None,
+                    root: Path | None = None) -> str:
+    """Writes a ready-to-print Bambu Studio project at `out` from the build objects of `src` (indexed meshes,
+    placed, in mm; never through STL). Settings: stamped from stock presets when given (the source's own
+    deliberate keys, then `overrides`, win), else the source's full Bambu settings. `apgl:source` object and
+    package metadata are kept so the graph's DerivedFrom links survive."""
+    from . import bambu
+    m = ThreeMF.load(src)
+    s = m.scale_mm()
+    rename, extruders = rename or {}, extruders or {}
+    found: dict[str, dict] = {}
+    for it, o in m.item_objects():
+        if o is None:
+            continue
+        name = m.display_name(o)
+        if objects and name not in objects:
+            continue
+        if name in found:
+            raise EditError(f"object name {name!r} is placed twice in {src}; lay out unique objects")
+        v, t = m.world_mesh(o, it.transform)
+        meta = {k: o.metadata[k] for k in SOURCE_KEYS if o.metadata.get(k)}
+        found[name] = {"name": rename.get(name, name), "vertices": v * s, "triangles": t,
+                       "extruder": int(extruders.get(name, extruders.get(rename.get(name, name), 1))), "metadata": meta}
+    missing = [n for n in (objects or []) if n not in found]
+    if missing:
+        raise EditError(f"no placed object(s) {', '.join(map(repr, missing))} in {src}; objects: "
+                        f"{', '.join(sorted(m.display_name(o) for _, o in m.item_objects() if o))}")
+    order = objects or list(found)
+    meshes = [found[n] for n in order]
+    if printer or process or filaments:
+        over = {**partial_settings(m.profiles.get("project")), **(overrides or {})}
+        settings, _ = bambu.project_settings(printer, process, filaments or [], root, colours, bed_type, over)
+    else:
+        settings = m.profiles.get("project")
+        if not settings or "print_settings_id" not in settings:
+            raise EditError(f"{src} has no full Bambu settings: pass --printer/--process/--filament to stamp stock presets")
+        settings, _ = bambu.stamp(settings, len(settings.get("filament_settings_id") or [1]), colours, bed_type, overrides)
+    n_fil = len(settings.get("filament_settings_id") or [1])
+    bad = {mm["name"]: mm["extruder"] for mm in meshes if not 1 <= mm["extruder"] <= n_fil}
+    if bad:
+        raise EditError(f"extruder out of range 1..{n_fil}: {bad}")
+    pkg = {k: m.metadata[k] for k in ("apgl:source", "apgl:source_digests") if m.metadata.get(k)}
+    entries = bambu.layout_project(meshes, settings, axis=axis, gap=gap, title=title, package_metadata=pkg)
+    bambu.write_zip(Path(out), entries)
+    return (f"wrote {out}: {len(meshes)} object(s) ({', '.join(mm['name'] for mm in meshes)}) on plate 1 along "
+            f"{'XY'[axis]} with {gap:g} mm gaps; {len(settings)} settings, {n_fil} filament(s)")

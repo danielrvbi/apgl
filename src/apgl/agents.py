@@ -41,7 +41,7 @@ ROLES: dict[str, dict] = {
                     "targets; to start/merge a project; to turn an idea into a spec, a spec into a plan, and a plan into edits.",
         tools=READ + PLAN_READ + ["apg_project", "apg_session", "apg_node", "apg_edge", "apg_plan_render",
                                   "apg_plan_verify", "apg_review", "apg_review_action", "apg_spec_lint", "apg_mesh_check", "apg_slice",
-                                  "apg_render", "apg_render_compare",
+                                  "apg_measure", "apg_render", "apg_render_compare",
                                   "question"],
         ask=["apg_scan"],
         subagents=["agent-builder", "spec-writer", "plan-writer", "spec-review", "plan-review", "implementer",
@@ -68,12 +68,13 @@ ROLES: dict[str, dict] = {
     "implementation-phase-reviewer": dict(
         description="Reviews an implemented phase (code<!-- apgl:3d --> and 3D assets<!-- /apgl:3d -->) against its plan and spec like the senior who gets "
                     "paged; completes the phase milestone or attaches Feedback; runs the final divergence review.",
-        tools=READ + PLAN_READ + REVIEWER + ["apg_spec_lint", "apg_plan_complete", "apg_mesh_check", "apg_slice", "todowrite"],
+        tools=READ + PLAN_READ + REVIEWER + ["apg_spec_lint", "apg_plan_complete", "apg_mesh_check", "apg_slice", "apg_measure",
+                                             "todowrite"],
         shell=SH_BASE + ["wc *", "diff *", "stat *"] + SH_GIT_READ),
     "print-reviewer": dict(
         description="Reviews 3D assets for printability (manifold/watertight, wall and overhang risk, bed fit, slicer "
                     "profile vs requirements) using apg_mesh_check and the asset graph; attaches Feedback.",
-        tools=READ + PLAN_READ + REVIEWER + ["apg_mesh_check", "apg_slice", "apg_render"], shell=SH_BASE + SH_GIT_READ),
+        tools=READ + PLAN_READ + REVIEWER + ["apg_mesh_check", "apg_slice", "apg_measure", "apg_render"], shell=SH_BASE + SH_GIT_READ),
     "vision-analyst": dict(
         description="Reads reference images (photo, sketch, drawing, logo) of a part to be printed and writes one analysis under "
                     "apg/.scratch/: object class, views, features with ids, proportions, dimensions scaled from the human's "
@@ -197,7 +198,7 @@ def suite(bundles=None) -> dict[str, str]:
 # ------------------------------------------------------------- 3D implementers
 
 IMPL_COMMON = READ + PLAN_READ + ["apg_plan_done", "apg_plan_undone", "apg_review", "apg_mesh_check", "apg_slice",
-                                   "apg_render", "apg_render_compare"]
+                                   "apg_measure", "apg_render", "apg_render_compare"]
 IMPL_SHELL = SH_BASE + ["git status *", "git diff *", "git log *", "git add *", "git commit *"]
 
 

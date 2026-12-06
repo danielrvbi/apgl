@@ -65,17 +65,23 @@ def apg_blend_export(c: Call):
                                 base=(c.root / into) if into else None)
 
 
-OPS = ["inspect", "new", "set-metadata", "set-profile", "transform", "set-printable", "set-material", "add-object",
-       "remove-object", "rename", "merge"]
+OPS = ["inspect", "new", "set-printer", "set-metadata", "set-profile", "transform", "set-printable", "set-material", "add-object",
+       "remove-object", "rename", "merge", "bambu-layout"]
 
 
 @tool("apg_3mf_edit",
       "Inspect or edit a .3mf package (unknown parts/thumbnails/slicer data are preserved). `op` + `args` mirror "
-      "`apgl 3mf <op> <file> <args>`: inspect | new [--unit U] | set-metadata k=v... | set-profile k=v... (slicer settings, e.g. "
+      "`apgl 3mf <op> <file> <args>`: inspect | new [--unit U] [preset flags] | set-printer --printer P --process Q "
+      "--filament 'A[,B]' [--color '#RRGGBB[,…]'] [--bed-type T] [k=v overrides] (a complete Bambu project_settings.config from "
+      "the installed stock presets, e.g. 'Bambu Lab A1 0.4 nozzle' / '0.16mm High Quality @BBL A1' / 'Bambu PLA Basic @BBL A1'; "
+      "needs Bambu Studio) | set-metadata k=v... | set-profile k=v... (slicer settings, e.g. "
       "layer_height=0.2 sparse_infill_density=25%) | transform --object N|--item I [--translate x,y,z] [--rotate-z deg] [--scale s|sx,sy,sz] "
       "[--set '12 numbers'] [--drop] [--center x,y] | set-printable 0|1 --object N | set-material --object N --name PLA [--color #RRGGBB] "
       "[--extruder 2] | add-object --name N (--stl f.stl | --from other.3mf [--from-object M]) [--translate x,y,z] | "
-      "remove-object --object N | rename --object N --to M | merge (file = output; args = input .3mf paths). Lengths in mm.",
+      "remove-object --object N | rename --object N --to M | merge (file = output; args = input .3mf paths) | "
+      "bambu-layout (file = output) --from src.3mf [--objects A,B] [--rename A=Name] [--extruder A=2] [--axis x|y] [--gap mm] "
+      "[--title T] [preset flags as set-printer] [k=v]: a ready-to-print Bambu Studio project (objects in a row centred on "
+      "the bed, plate 1, per-object filament slot), keeping apgl:source. Lengths in mm.",
       {"file": s(".3mf path (the output for new/merge)", True), "op": s("operation", True, enum=OPS),
        "args": arr("remaining CLI arguments")}, fs_paths=["file"], bundle="3d")
 def apg_3mf_edit(c: Call):
@@ -88,6 +94,12 @@ def apg_3mf_edit(c: Call):
     args = [op, str(_p(c, "file")), *(c.get("args") or [])]
     if op == "merge":
         args = [op, str(_p(c, "file")), *[str(c.root / a) if not Path(a).is_absolute() else a for a in c.get("args") or []]]
+    if op == "bambu-layout":
+        rest = list(c.get("args") or [])
+        if "--from" in rest and rest.index("--from") + 1 < len(rest):
+            i = rest.index("--from") + 1
+            rest[i] = rest[i] if Path(rest[i]).is_absolute() else str(c.root / rest[i])
+        args = [op, str(_p(c, "file")), *rest]
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         try:
@@ -112,16 +124,52 @@ def apg_mesh_check(c: Call):
 
 @tool("apg_slice", "Slice a .3mf with the Bambu Studio CLI (headless) and report the real filament mass (g), print time and the "
       "effective layer height / walls / infill / supports. Presets default to the package's stamped printer/process/filament "
-      "(flattened from the slicer's system profiles, with the package's own keys such as wall_loops overlaid). Output stays "
-      "in apg/.trans/slice. Says `unavailable` when no slicer is installed — then mass/time stay unverified.",
+      "(flattened from the slicer's system or user profiles, with the package's own keys such as wall_loops overlaid); every "
+      "filament slot of the project is loaded, and grams per filament, filament changes and a warning when an object's "
+      "filament assignment was not used are reported. Output (G-code + result.json, paths returned) stays in "
+      "apg/.trans/slice. Says `unavailable` when no slicer is installed — then mass/time stay unverified.",
       {"file": s(".3mf path", True), "printer": s("printer preset, e.g. 'Bambu Lab A1 0.4 nozzle'"),
-       "process": s("process preset, e.g. '0.20mm Standard @BBL A1'"), "filament": s("filament preset, e.g. 'Bambu PLA Basic @BBL A1'"),
+       "process": s("process preset, e.g. '0.20mm Standard @BBL A1'"), "filament": s("filament preset(s), comma-separated per slot, e.g. 'Bambu PLA Basic @BBL A1'"),
        "json": s('"true" for the full JSON report')}, timeout_ms=1_200_000, bundle="3d")
 def apg_slice(c: Call):
     from ..threed.slice import SliceError, render, slice_3mf
     try:
         rep = slice_3mf(_p(c, "file"), c.root, c.get("printer"), c.get("process"), c.get("filament"))
     except SliceError as e:
+        raise ToolError(str(e)) from None
+    return json.dumps(rep, indent=2) if c.get("json") == "true" else render(rep)
+
+
+@tool("apg_measure", "Measure a .3mf, .blend, .cad.json or .step/.brep in world (build-plate) mm, read fresh from disk. "
+      "op ray: every surface a ray from `at` along `dir` (dx,dy,dz or +z/-x/...) crosses and the material spans — the first "
+      "span is the wall thickness (start inside a cavity to measure the wall around it). op section: the closed outline "
+      "around `at` in a `plane` (xy|xz|yz) cut — a hole, pocket or boss's width x height. op pocket: a pocket's opening "
+      "width x height x depth, `at` on the rim plane inside the opening, `normal` pointing out of it (default +z). "
+      "op fit (from sliced G-code, `apg_slice` gives the paths): `file` = the hole's G-code, `at` = x,y[,z] inside the hole, "
+      "`plug` = the plug's G-code, `plug_at` = x,y inside it, `pairs` = hole:plug axes (default x:x,y:y; x:x,z:y for a "
+      "side-wall pocket filled by a flat-printed plug) -> printed sizes (edge = centreline ± width/2, z from the layer run) "
+      "and clearance per side; the bed layer is listed apart (elephant-foot compensation).",
+      {"file": s("asset path (op fit: the hole's G-code)", True),
+       "op": s("ray | section | pocket | fit", True, enum=["ray", "section", "pocket", "fit"]),
+       "at": s("x,y,z in mm (fit: x,y[,z] in bed coordinates)", True), "plug": s("fit: the plug's G-code"),
+       "plug_at": s("fit: x,y[,z] inside the plug"), "pairs": s("fit: hole:plug axis pairs, e.g. x:x,z:y"), "dir": s("ray direction"), "plane": s("section plane: xy | xz | yz"),
+       "normal": s("pocket normal axis, e.g. +z"), "objects": arr("only these object names"),
+       "json": s('"true" for the full JSON report')}, timeout_ms=1_200_000, bundle="3d")
+def apg_measure(c: Call):
+    from ..threed.measure import MeasureError, measure, render, vec
+    if c.need("op") == "fit":
+        from ..threed import gcode_fit as G
+        try:
+            at, pat = c.need("at"), c.need("plug_at")
+            rep = G.fit(_p(c, "file"), vec(at, len(at.split(","))), _p(c, "plug"), vec(pat, len(pat.split(","))),
+                        c.get("pairs") or "x:x,y:y")
+        except (G.FitError, MeasureError) as e:
+            raise ToolError(str(e)) from None
+        return json.dumps(rep, indent=2) if c.get("json") == "true" else G.render(rep)
+    try:
+        rep = measure(_p(c, "file"), c.need("op"), c.need("at"), along=c.get("dir"), plane=c.get("plane"),
+                      normal=c.get("normal"), objects=c.get("objects"), root=c.root)
+    except MeasureError as e:
         raise ToolError(str(e)) from None
     return json.dumps(rep, indent=2) if c.get("json") == "true" else render(rep)
 
