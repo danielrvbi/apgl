@@ -78,13 +78,15 @@ def apg_edge(c: Call):
       "merge <name> verifies, merges into the default branch, rebuilds main's graphs and removes the worktree; "
       "delete <name> discards an unmerged project only with force; list shows projects.",
       {"action": s("start | verify | merge | delete | list", True, enum=["start", "verify", "merge", "delete", "list"]),
-       "name": s("project name [a-z0-9][a-z0-9-]*"), "force": s('"true" to delete unmerged work')},
+       "name": s("project name [a-z0-9][a-z0-9-]*"), "flow": s("start only: lite (spec + plan reviews in parallel, one final implementation review) | full (default); recorded in the worktree's apg/.scratch/flow", enum=["lite", "full"]), "force": s('"true" to delete unmerged work')},
       timeout_ms=1_800_000)
 def apg_project(c: Call):
     act = c.need("action")
     args = [act] + ([c.need("name")] if act != "list" else [])
     if c.get("force") == "true":
         args.append("--force")
+    if act == "start" and c.get("flow"):
+        args += ["--flow", c.get("flow")]
     from ..paths import WORKTREES
     root = c.root
     if WORKTREES in root.as_posix():  # called from inside a worktree: operate on its main checkout

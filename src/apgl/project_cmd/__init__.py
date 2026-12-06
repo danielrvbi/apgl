@@ -60,7 +60,12 @@ def fresh(root: Path, target: str) -> bool:
     return bool(rows) and rows[0][0] == str(repo.head.target) and rows[0][1] == "true"
 
 
-def start(root: Path, name: str) -> str:
+FLOWS = ("full", "lite")
+
+
+def start(root: Path, name: str, flow: str = "full") -> str:
+    if flow not in FLOWS:
+        raise ProjectError(f"flow `{flow}` is invalid — use one of: {', '.join(FLOWS)}")
     repo, main = _main(root)
     if not NAME_RE.match(name):
         raise ProjectError(f"project name `{name}` is invalid — the allowlist is [a-z0-9][a-z0-9-]*")
@@ -92,7 +97,14 @@ def start(root: Path, name: str) -> str:
     repo.add_worktree(name, str(d), br)
     _copy_trans(main / paths.TRANS, d / paths.TRANS)
     (d / paths.SCRATCH).mkdir(parents=True, exist_ok=True)
-    return f"Project `{name}` started at {d}"
+    (d / paths.SCRATCH / "flow").write_text(flow + "\n")
+    return f"Project `{name}` started at {d} (flow: {flow}; recorded in {paths.SCRATCH}/flow)"
+
+
+def flow_of(main: Path, name: str) -> str:
+    """The flow recorded at `start` (`full` for projects started before flows existed)."""
+    f = wt_dir(main, name) / paths.SCRATCH / "flow"
+    return f.read_text().strip() if f.exists() else "full"
 
 
 def _copy_trans(src: Path, dst: Path) -> None:
@@ -195,15 +207,15 @@ def delete(root: Path, name: str, force: bool = False) -> str:
 
 def list_projects(root: Path) -> str:
     repo, main = _main(root)
-    out = ["project,worktree,branch_exists"]
+    out = ["project,worktree,branch_exists,flow"]
     for n in sorted(repo.list_worktrees()):
-        out.append(f"{n},{wt_dir(main, n)},{n in repo.branches.local}")
+        out.append(f"{n},{wt_dir(main, n)},{n in repo.branches.local},{flow_of(main, n)}")
     return "\n".join(out)
 
 
 def main(argv: list[str], root: Path) -> int:
     if not argv or argv[0] not in ("start", "verify", "merge", "delete", "list"):
-        print("usage: apgl project start|verify|merge|delete <name> | list")
+        print("usage: apgl project start <name> [--flow lite|full] | verify|merge|delete <name> | list")
         return 2
     act = argv[0]
     if act == "list":
@@ -214,7 +226,13 @@ def main(argv: list[str], root: Path) -> int:
         return 2
     name = argv[1]
     if act == "start":
-        print(start(root, name))
+        flow = "full"
+        if "--flow" in argv[2:]:
+            i = argv.index("--flow", 2)
+            if i + 1 >= len(argv):
+                raise ProjectError(f"--flow needs a value: one of {', '.join(FLOWS)}")
+            flow = argv[i + 1]
+        print(start(root, name, flow))
     elif act == "verify":
         print(verify(root, name))
     elif act == "merge":

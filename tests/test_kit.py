@@ -78,3 +78,16 @@ def test_scaffold_and_fs_tools(project):
     fs = {t["name"]: t.get("fsPaths") for t in spec["tools"]}
     assert fs["apg_mv"] == ["source", "destination"] and fs["apg_blend_run"] == ["file", "saveAs"]
     assert fs["apg_query"] is None
+
+
+def test_lite_flow_keeps_every_checklist():
+    s = agents.suite()
+    nav = next(t for r, t in s.items() if r.endswith("codebase-navigator.md"))
+    lite = nav[nav.index("**Lite flow.**"):nav.index("**Review rounds.**")]
+    assert "`spec-review` and `plan-review`" in lite and "in the same message" in lite
+    assert "apg/.scratch/flow" in lite
+    assert "merge gate only" in lite and "lint" not in lite.lower()
+    rev = next(t for r, t in s.items() if r.endswith("implementation-phase-reviewer.md"))
+    assert "Lite flow (one pass for all phases)" in rev
+    for name in ("spec-review.md", "plan-review.md", "plan-writer.md"):
+        assert "lite flow" in next(t for r, t in s.items() if r.endswith(name)), name

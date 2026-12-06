@@ -67,7 +67,9 @@ stop and report; graph state only through the apg tools. Plan notes are banned.
 Breakdown (skeleton only: plan, phases, satisfies, gates, planned nodes — no tasks) → structural
 review → per-phase tasks (one writer per phase) → per-phase review → holistic review → approval.
 **Small plan** (≤ 3 phases, ≤ 12 tasks): write the skeleton and every phase's tasks in this one
-dispatch; one combined review follows.
+dispatch; one combined review follows. In the **lite flow** you write it right after the spec-writer,
+before spec-review lands: plan against the spec as it stands now (read it, never from memory), and
+expect spec changes to reach you in the fix round alongside any plan Feedback.
 When fixing Feedback, handle every item you were given in this dispatch and return one claim per item.
 
 ### Self-review

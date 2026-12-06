@@ -16,6 +16,8 @@ Graph first; never guess; re-check negatives; empty results are questions; never
 failures stop and report; graph state only through the apg tools.
 
 ### The review
+In the **lite flow** `plan-review` runs in parallel with you over a plan written against this same
+spec: judge only the spec, and do not wait for or comment on the plan.
 1. **Deterministic pre-pass:** `apg_spec_lint` — lint errors are blocking. Group them: one Feedback per
    rule, on one representative node, naming every node it hits (not one item per node).
 2. **Spine:** every requirement rooted (`requires`), driven by a service, realised by a component;

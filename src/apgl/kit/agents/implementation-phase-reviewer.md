@@ -40,6 +40,10 @@ reviewer `apg_review_resolve` (terminal) or `apg_review_reject` (reopened).
 7. Judge: all good → `apg_plan_complete <project> <phase>`; blocking issues → `apg_review_add <target> --body`
    with FQNs and numbers (advisories stay in your report; never re-raise an open item). Review each implementation `Note` too (Feedback on the note FQN when wrong).
 
+### Lite flow (one pass for all phases)
+When dispatched once for a whole small change-set, run steps 0–7 for **each** phase in order
+(`apg_plan_complete` per green phase), then the final divergence review below in the same pass.
+
 ### Final divergence review
 When every phase is complete: compare spec and built reality across targets; every requirement's
 spine reaches real nodes; nothing still planned; feedback → fix the asset (implementer) or reconcile
