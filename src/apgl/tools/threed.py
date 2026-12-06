@@ -66,7 +66,7 @@ def apg_blend_export(c: Call):
 
 
 OPS = ["inspect", "new", "set-printer", "set-metadata", "set-profile", "transform", "set-printable", "set-material", "add-object",
-       "remove-object", "rename", "merge"]
+       "remove-object", "rename", "merge", "bambu-layout"]
 
 
 @tool("apg_3mf_edit",
@@ -78,7 +78,10 @@ OPS = ["inspect", "new", "set-printer", "set-metadata", "set-profile", "transfor
       "layer_height=0.2 sparse_infill_density=25%) | transform --object N|--item I [--translate x,y,z] [--rotate-z deg] [--scale s|sx,sy,sz] "
       "[--set '12 numbers'] [--drop] [--center x,y] | set-printable 0|1 --object N | set-material --object N --name PLA [--color #RRGGBB] "
       "[--extruder 2] | add-object --name N (--stl f.stl | --from other.3mf [--from-object M]) [--translate x,y,z] | "
-      "remove-object --object N | rename --object N --to M | merge (file = output; args = input .3mf paths). Lengths in mm.",
+      "remove-object --object N | rename --object N --to M | merge (file = output; args = input .3mf paths) | "
+      "bambu-layout (file = output) --from src.3mf [--objects A,B] [--rename A=Name] [--extruder A=2] [--axis x|y] [--gap mm] "
+      "[--title T] [preset flags as set-printer] [k=v]: a ready-to-print Bambu Studio project (objects in a row centred on "
+      "the bed, plate 1, per-object filament slot), keeping apgl:source. Lengths in mm.",
       {"file": s(".3mf path (the output for new/merge)", True), "op": s("operation", True, enum=OPS),
        "args": arr("remaining CLI arguments")}, fs_paths=["file"], bundle="3d")
 def apg_3mf_edit(c: Call):
@@ -91,6 +94,12 @@ def apg_3mf_edit(c: Call):
     args = [op, str(_p(c, "file")), *(c.get("args") or [])]
     if op == "merge":
         args = [op, str(_p(c, "file")), *[str(c.root / a) if not Path(a).is_absolute() else a for a in c.get("args") or []]]
+    if op == "bambu-layout":
+        rest = list(c.get("args") or [])
+        if "--from" in rest and rest.index("--from") + 1 < len(rest):
+            i = rest.index("--from") + 1
+            rest[i] = rest[i] if Path(rest[i]).is_absolute() else str(c.root / rest[i])
+        args = [op, str(_p(c, "file")), *rest]
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         try:

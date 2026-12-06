@@ -22,6 +22,46 @@ def cube(size: float):
     return CUBE_V * size, CUBE_T
 
 
+def pocket_box(w=20.0, d=30.0, h=10.0, pocket=(7.25, 8.5, 5.5, 13.0), depth=1.2):
+    """A closed, manifold box [0,w]x[0,d]x[0,h] with a rectangular pocket (x0, y0, width, length) `depth` deep
+    cut into its top face. Built on a 4x4 vertex grid so no edge has a T-junction."""
+    x0, y0, pw, pl = pocket
+    xs, ys = [0.0, x0, x0 + pw, w], [0.0, y0, y0 + pl, d]
+    verts: dict = {}
+    tris: list = []
+
+    def vid(p):
+        return verts.setdefault(tuple(round(c, 9) for c in p), len(verts))
+
+    def quad(a, b, c, e, normal):
+        pa, pb, pc = (np.array(x, float) for x in (a, b, c))
+        if np.dot(np.cross(pb - pa, pc - pa), normal) < 0:
+            a, b, c, e = a, e, c, b
+        ia, ib, ic, ie = (vid(x) for x in (a, b, c, e))
+        tris.extend([(ia, ib, ic), (ia, ic, ie)])
+
+    for i in range(3):
+        for j in range(3):
+            xa, xb, ya, yb = xs[i], xs[i + 1], ys[j], ys[j + 1]
+            quad((xa, ya, 0), (xb, ya, 0), (xb, yb, 0), (xa, yb, 0), (0, 0, -1))
+            z = h - depth if (i, j) == (1, 1) else h
+            quad((xa, ya, z), (xb, ya, z), (xb, yb, z), (xa, yb, z), (0, 0, 1))
+    for i in range(3):  # outer walls, split on the grid
+        xa, xb = xs[i], xs[i + 1]
+        quad((xa, 0, 0), (xb, 0, 0), (xb, 0, h), (xa, 0, h), (0, -1, 0))
+        quad((xa, d, 0), (xb, d, 0), (xb, d, h), (xa, d, h), (0, 1, 0))
+        ya, yb = ys[i], ys[i + 1]
+        quad((0, ya, 0), (0, yb, 0), (0, yb, h), (0, ya, h), (-1, 0, 0))
+        quad((w, ya, 0), (w, yb, 0), (w, yb, h), (w, ya, h), (1, 0, 0))
+    zb = h - depth  # pocket walls face into the pocket
+    quad((xs[1], ys[1], zb), (xs[2], ys[1], zb), (xs[2], ys[1], h), (xs[1], ys[1], h), (0, 1, 0))
+    quad((xs[1], ys[2], zb), (xs[2], ys[2], zb), (xs[2], ys[2], h), (xs[1], ys[2], h), (0, -1, 0))
+    quad((xs[1], ys[1], zb), (xs[1], ys[2], zb), (xs[1], ys[2], h), (xs[1], ys[1], h), (1, 0, 0))
+    quad((xs[2], ys[1], zb), (xs[2], ys[2], zb), (xs[2], ys[2], h), (xs[2], ys[1], h), (-1, 0, 0))
+    v = np.array(sorted(verts, key=verts.get), float)
+    return v, np.array(tris, np.int64)
+
+
 def mesh_xml(v, t):
     vs = "".join(f'<vertex x="{x:g}" y="{y:g}" z="{z:g}"/>' for x, y, z in v)
     ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in t)

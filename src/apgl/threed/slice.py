@@ -64,8 +64,29 @@ def profiles_dir(exe: str, root: Path | None) -> Path | None:
     return None
 
 
-def flatten(pdir: Path, kind: str, name: str, _seen: tuple = ()) -> dict:
+USER_PRESETS = "~/Library/Application Support/BambuStudio/user"
+
+
+def user_preset_dirs() -> list[Path]:
+    """Bambu Studio's saved user presets (`<dir>/<account>/{machine,process,filament}/*.json`):
+    APGL_SLICER_USER_PROFILES, else the macOS default location."""
+    base = Path(paths.env("SLICER_USER_PROFILES") or USER_PRESETS).expanduser()
+    return sorted(d for d in base.glob("*") if d.is_dir()) if base.is_dir() else []
+
+
+def preset_file(pdir: Path, kind: str, name: str) -> Path:
+    """A system preset, else a user preset of that name (which inherits from a system one)."""
     f = pdir / kind / f"{name}.json"
+    if f.exists():
+        return f
+    for d in user_preset_dirs():
+        if (d / kind / f"{name}.json").exists():
+            return d / kind / f"{name}.json"
+    return f
+
+
+def flatten(pdir: Path, kind: str, name: str, _seen: tuple = ()) -> dict:
+    f = preset_file(pdir, kind, name)
     if not f.exists():
         near = sorted(p.stem for p in (pdir / kind).glob("*.json") if name.split(" @")[0].lower() in p.stem.lower())[:8]
         raise SliceError(f"no {kind} preset {name!r} in {pdir / kind}" + (f"; close: {near}" if near else ""))
@@ -114,7 +135,7 @@ def choose(pdir: Path, pkg: dict, printer: str | None, process: str | None, fila
     if not fil:
         ftype = _first(pkg.get("filament_type")) or "PLA"
         fil = f"Bambu {ftype} Basic"
-    if not (pdir / "filament" / f"{fil}.json").exists() and (pdir / "filament" / f"{fil} @BBL {short}.json").exists():
+    if not preset_file(pdir, "filament", fil).exists() and preset_file(pdir, "filament", f"{fil} @BBL {short}").exists():
         fil = f"{fil} @BBL {short}"
     return printer, process, fil
 

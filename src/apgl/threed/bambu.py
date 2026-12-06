@@ -22,7 +22,7 @@ import zipfile
 from pathlib import Path
 
 from .. import paths
-from .slice import SliceError, _short, flatten, profiles_dir, slicer_exe
+from .slice import SliceError, _short, flatten, preset_file, profiles_dir, slicer_exe
 
 # identity arrays the CLI leaves at one entry however many filaments are loaded
 PAD_PER_FILAMENT = ("default_filament_colour", "filament_colour", "filament_is_mixed", "filament_map", "filament_map_2",
@@ -53,10 +53,10 @@ def split_list(v) -> list[str]:
 
 def filament_name(pdir: Path, name: str, short: str | None) -> str:
     """`Bambu PLA Basic` -> `Bambu PLA Basic @BBL A1` when only the printer-specific preset exists."""
-    if (pdir / "filament" / f"{name}.json").exists() or not short:
+    if preset_file(pdir, "filament", name).exists() or not short:
         return name
     alt = f"{name} @BBL {short}"
-    return alt if (pdir / "filament" / f"{alt}.json").exists() else name
+    return alt if preset_file(pdir, "filament", alt).exists() else name
 
 
 def flat_presets(pdir: Path, printer: str, process: str, filaments: list[str]) -> dict:
@@ -201,3 +201,143 @@ def project_settings(printer: str, process: str, filaments: list[str], root: Pat
                          "(e.g. 'Bambu Lab A1 0.4 nozzle', '0.16mm High Quality @BBL A1', 'Bambu PLA Basic @BBL A1')")
     base = export_project_settings(printer, process, filaments, root)
     return stamp(base, len(filaments), colours, bed_type, overrides)
+
+
+# ------------------------------------------------------------ project layout
+
+BED_CENTRE = (128.0, 128.0)
+_MODEL_NS = ('xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+             'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
+             'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"')
+_RELS_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+_MODEL_REL = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"
+_CONTENT_TYPES = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n'
+    ' <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n'
+    ' <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n'
+    ' <Default Extension="png" ContentType="image/png"/>\n'
+    ' <Default Extension="gcode" ContentType="text/x.gcode"/>\n</Types>\n')
+
+
+def bed_centre(settings: dict | None) -> tuple[float, float]:
+    """Centre of the stamped `printable_area` (["0x0", "256x0", ...]); the A1's 128,128 otherwise."""
+    try:
+        pts = [tuple(float(c) for c in p.split("x")) for p in (settings or {})["printable_area"]]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+    except (KeyError, TypeError, ValueError, IndexError):
+        return BED_CENTRE
+
+
+def _f(x: float) -> str:
+    s = f"{x:.6f}".rstrip("0").rstrip(".")
+    return "0" if s in ("-0", "") else s
+
+
+def _uuid(n: int, tail: str) -> str:
+    return f"{n:08x}-{tail}"
+
+
+def layout_project(meshes: list[dict], settings: dict | None, *, axis: int = 0, gap: float = 6.0,
+                   centre: tuple[float, float] | None = None, title: str | None = None,
+                   package_metadata: dict | None = None, version: str | None = None) -> dict[str, bytes]:
+    """Zip entries of a ready-to-open Bambu Studio project, Bambu's own structure: one mesh part per object
+    in `3D/Objects/object_N.model`, a wrapper object with a `p:path` component in the root model, a build
+    item placed on the bed, and `Metadata/model_settings.config` (name + extruder per object, plate 1
+    instances, assemble items). `meshes`: [{name, vertices (mm, print orientation), triangles,
+    extruder?, metadata?}]; objects are laid out in a row along `axis` (0 = X, 1 = Y), centred on the bed
+    with `gap` mm between them, each dropped to z = 0."""
+    import numpy as np
+    from xml.sax.saxutils import escape, quoteattr
+
+    if not meshes:
+        raise SliceError("nothing to lay out")
+    cx, cy = centre or bed_centre(settings)
+    version = version or (settings or {}).get("version") or "02.09.00.00"
+    vs = [np.asarray(m["vertices"], dtype=float).reshape(-1, 3) for m in meshes]
+    sizes = [v.max(0) - v.min(0) for v in vs]
+    total = sum(s[axis] for s in sizes) + gap * (len(meshes) - 1)
+    cursor = (cx, cy)[axis] - total / 2
+    entries: dict[str, str | bytes] = {}
+    wrappers, items, cfg, inst, asm, rels = [], [], [], [], [], []
+    for idx, (m, v, size) in enumerate(zip(meshes, vs, sizes), start=1):
+        t = np.asarray(m["triangles"], dtype=np.int64).reshape(-1, 3)
+        lo, hi = v.min(0), v.max(0)
+        place = [cx, cy, (hi[2] - lo[2]) / 2]
+        place[axis] = cursor + size[axis] / 2
+        cursor += size[axis] + gap
+        pid, wid = 2 * idx - 1, 2 * idx
+        sub = f"3D/Objects/object_{idx}.model"
+        rels.append(sub)
+        local = v - (lo + hi) / 2
+        verts = "\n".join(f'     <vertex x="{_f(x)}" y="{_f(y)}" z="{_f(z)}"/>' for x, y, z in local)
+        tris = "\n".join(f'     <triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in t)
+        entries[sub] = (f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" {_MODEL_NS}>\n'
+                        ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n'
+                        f'  <object id="{pid}" p:UUID="{_uuid(pid, "81cb-4c03-9d28-80fed5dfa1dc")}" type="model">\n'
+                        f"   <mesh>\n    <vertices>\n{verts}\n    </vertices>\n    <triangles>\n{tris}\n    </triangles>\n"
+                        "   </mesh>\n  </object>\n </resources>\n <build/>\n</model>\n")
+        md = "".join(f'    <metadata name={quoteattr(k)}>{escape(str(val))}</metadata>\n'
+                     for k, val in (m.get("metadata") or {}).items())
+        wrappers.append(f'  <object id="{wid}" p:UUID="{_uuid(wid, "61cb-4c03-9d28-80fed5dfa1dc")}" type="model">\n'
+                        + (f"   <metadatagroup>\n{md}   </metadatagroup>\n" if md else "")
+                        + f'   <components>\n    <component p:path="/{sub}" objectid="{pid}" '
+                        f'p:UUID="{pid:04x}0000-b206-40ff-9872-83e8017abed1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n'
+                        "   </components>\n  </object>")
+        tf = "1 0 0 0 1 0 0 0 1 " + " ".join(_f(round(c, 4)) for c in place)
+        items.append(f'  <item objectid="{wid}" p:UUID="{_uuid(wid, "b1ec-4553-aec9-835e5b724bb4")}" '
+                     f'transform="{tf}" printable="1"/>')
+        name = quoteattr(m["name"])
+        cfg.append(f'  <object id="{wid}">\n    <metadata key="name" value={name}/>\n'
+                   f'    <metadata key="extruder" value="{int(m.get("extruder") or 1)}"/>\n'
+                   f'    <metadata face_count="{len(t)}"/>\n    <part id="{pid}" subtype="normal_part">\n'
+                   f'      <metadata key="name" value={name}/>\n'
+                   '      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
+                   f'      <mesh_stat face_count="{len(t)}" edges_fixed="0" degenerate_facets="0" facets_removed="0" '
+                   'facets_reversed="0" backwards_edges="0"/>\n    </part>\n  </object>')
+        inst.append(f'    <model_instance>\n      <metadata key="object_id" value="{wid}"/>\n'
+                    '      <metadata key="instance_id" value="0"/>\n'
+                    f'      <metadata key="identify_id" value="{100 + wid}"/>\n    </model_instance>')
+        asm.append(f'   <assemble_item object_id="{wid}" instance_id="0" transform="{tf}" offset="0 0 0"/>')
+    meta = {"Application": f"BambuStudio-{version}", "BambuStudio:3mfVersion": "1"}
+    if title:
+        meta["Title"] = title
+    meta.update(package_metadata or {})
+    entries["3D/3dmodel.model"] = (
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" {_MODEL_NS}>\n'
+        + "".join(f" <metadata name={quoteattr(k)}>{escape(str(v))}</metadata>\n" for k, v in meta.items())
+        + " <resources>\n" + "\n".join(wrappers) + "\n </resources>\n"
+        + ' <build p:UUID="2c7c17d8-22b5-4d84-8835-1976022ea369">\n' + "\n".join(items) + "\n </build>\n</model>\n")
+    entries["3D/_rels/3dmodel.model.rels"] = (
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="{_RELS_NS}">\n'
+        + "".join(f' <Relationship Target="/{r}" Id="rel-{i}" Type="{_MODEL_REL}"/>\n' for i, r in enumerate(rels, 1))
+        + "</Relationships>\n")
+    entries["_rels/.rels"] = (f'<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="{_RELS_NS}">\n'
+                              f' <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="{_MODEL_REL}"/>\n'
+                              "</Relationships>\n")
+    entries["[Content_Types].xml"] = _CONTENT_TYPES
+    entries["Metadata/model_settings.config"] = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' + "\n".join(cfg) + "\n"
+        '  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="plater_name" value=""/>\n'
+        '    <metadata key="locked" value="false"/>\n' + "\n".join(inst) + "\n  </plate>\n  <assemble>\n"
+        + "\n".join(asm) + "\n  </assemble>\n</config>\n")
+    if settings:
+        entries["Metadata/project_settings.config"] = json.dumps(settings, indent=4)
+    entries["Metadata/slice_info.config"] = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <header>\n'
+        '    <header_item key="X-BBL-Client-Type" value="slicer"/>\n'
+        f'    <header_item key="X-BBL-Client-Version" value="{escape(version)}"/>\n  </header>\n</config>\n')
+    return {k: v.encode() if isinstance(v, str) else v for k, v in entries.items()}
+
+
+def write_zip(out: Path, entries: dict[str, bytes]) -> Path:
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(out.suffix + ".tmp")
+    first = ["[Content_Types].xml", "_rels/.rels"]
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for n in first + [n for n in entries if n not in first]:
+            z.writestr(n, entries[n])
+    tmp.replace(out)
+    return out
