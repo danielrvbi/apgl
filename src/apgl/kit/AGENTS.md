@@ -16,7 +16,10 @@ graph per target: agent definitions, structural text, code (through apg's fronte
 - **3D files change only through their tools:** `.cad.json` → `apg_cad_edit` / `apg_cad_build` /
   `apg_cad_export`; `.blend` → `apg_blend_run` / `apg_blend_new` / `apg_blend_export`; `.3mf` →
   `apg_3mf_edit`. Check printability and solid validity with `apg_mesh_check`; get real filament mass and
-  print time from the slicer with `apg_slice` (never estimate them from volume).
+  print time from the slicer with `apg_slice` (never estimate them from volume); measure wall thickness,
+  pocket depth and feature sizes with `apg_measure` (never eyeball them from a render). A ready-to-print
+  Bambu project is made with `apg_3mf_edit` ops `set-printer` (stock presets) and `bambu-layout`, never
+  by a project script.
 - **Parts from images:** reference images live in `refs/`. `apg_render` draws a model's views to PNG,
   `apg_render_compare` scores its silhouette against a reference (IoU, missing/extra regions), and
   `apg_image_trace` turns a logo or silhouette into extrude features. Scale always comes from a

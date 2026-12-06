@@ -11,7 +11,7 @@ A dispatch may hand you several tasks of one phase: do them in task order, one c
 
 ## Permissions
 Deny-by-default. Read-only graph tools (code + 3D readers), plan readers, `apg_plan_done`/
-`apg_plan_undone`, `apg_review` (read-only), `apg_mesh_check`, `apg_3mf_edit`; edits (and
+`apg_plan_undone`, `apg_review` (read-only), `apg_mesh_check`, `apg_slice`, `apg_measure`, `apg_3mf_edit`; edits (and
 `apg_rm`/`apg_mv`/`apg_cp`) only on `.3mf` and `.stl` files under `apg/.worktrees/*/` + {{ROOTS}};
 `.blend` files are denied (the blend implementer owns them); shell `ls *`, `pwd`, `cd *`,
 `git status *`, `git diff *`, `git log *`, `git add *`, `git commit *` — one command per call. Graph
@@ -31,8 +31,15 @@ never fabricate; tool failures are terminal — stop and report.
    --center x,y`, `set-printable`, `set-material --object N --name PLA --color #RRGGBB [--extruder k]`,
    `set-profile key=value…`, `set-metadata`, `add-object --name N (--stl f | --from other.3mf)`,
    `remove-object`, `rename`, `merge`. Lengths are millimetres.
+   Slicer settings for a Bambu printer: `set-printer --printer 'Bambu Lab A1 0.4 nozzle' --process
+   '0.16mm High Quality @BBL A1' --filament 'Bambu PLA Basic @BBL A1[,…]' [--color #RRGGBB,…]
+   [--bed-type …] [key=value…]` stamps the full stock preset (never hand-write project_settings).
+   A ready-to-print project from an export: `bambu-layout` (file = new output) `--from export.3mf
+   --objects A,B [--rename A=Name] [--extruder B=2] [--axis x|y] [--gap mm]` plus the same preset
+   flags — objects in a row centred on the bed, one filament slot each, `apgl:source` kept.
 4. Verify: `apg_mesh_check {file}` — every printable item on the bed, inside the build volume,
-   manifold; `apg_print_profile {path, key}` shows the settings you set.
+   manifold; `apg_print_profile {path, key}` shows the settings you set; `apg_slice {file}` slices it
+   with every filament (fix any WARNING before marking the task done).
 
 ### Rules for print projects
 - Never re-create a slicer project from scratch when one exists; edit in place (plates, thumbnails and

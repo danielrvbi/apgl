@@ -100,6 +100,7 @@ is not a node variable; `round(x, 0)` takes two arguments; backtick reserved wor
 | CAD parameters, feature tree, what a parameter drives, derived prints | `apg_cad_params {path}` |
 | Slicer settings | `apg_print_profile {path, key?}` |
 | Is it printable / a valid solid right now | `apg_mesh_check {file}` |
+| Wall thickness, pocket depth, a feature's size | `apg_measure {file, op, at}` (op ray, section or pocket) |
 <!-- /apgl:3d -->| What spec claims this part | `apg_query "MATCH (c:Component)-[:SpecImplementedBy]->(o {fqn:'…'}) RETURN c.fqn, c.body"` |
 | Anything else | `apg_query` |
 

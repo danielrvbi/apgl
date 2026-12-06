@@ -140,6 +140,25 @@ def apg_slice(c: Call):
     return json.dumps(rep, indent=2) if c.get("json") == "true" else render(rep)
 
 
+@tool("apg_measure", "Measure a .3mf, .blend, .cad.json or .step/.brep in world (build-plate) mm, read fresh from disk. "
+      "op ray: every surface a ray from `at` along `dir` (dx,dy,dz or +z/-x/...) crosses and the material spans — the first "
+      "span is the wall thickness (start inside a cavity to measure the wall around it). op section: the closed outline "
+      "around `at` in a `plane` (xy|xz|yz) cut — a hole, pocket or boss's width x height. op pocket: a pocket's opening "
+      "width x height x depth, `at` on the rim plane inside the opening, `normal` pointing out of it (default +z).",
+      {"file": s("asset path", True), "op": s("ray | section | pocket", True, enum=["ray", "section", "pocket"]),
+       "at": s("x,y,z in mm", True), "dir": s("ray direction"), "plane": s("section plane: xy | xz | yz"),
+       "normal": s("pocket normal axis, e.g. +z"), "objects": arr("only these object names"),
+       "json": s('"true" for the full JSON report')}, timeout_ms=1_200_000, bundle="3d")
+def apg_measure(c: Call):
+    from ..threed.measure import MeasureError, measure, render
+    try:
+        rep = measure(_p(c, "file"), c.need("op"), c.need("at"), along=c.get("dir"), plane=c.get("plane"),
+                      normal=c.get("normal"), objects=c.get("objects"), root=c.root)
+    except MeasureError as e:
+        raise ToolError(str(e)) from None
+    return json.dumps(rep, indent=2) if c.get("json") == "true" else render(rep)
+
+
 @tool("apg_render", "Render a .cad.json, .3mf, .step/.brep or .blend to PNG views (orthographic, shaded: front, right, top, iso, "
       "back, left; or `views`) in apg/.trans/render/<stem>/, plus sheet.png with every view — `read` the PNG to look at the model. "
       "Returns each view's extent in mm and mm/px.",
