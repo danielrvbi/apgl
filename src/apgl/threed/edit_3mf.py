@@ -199,6 +199,19 @@ def op_set_profile(m: ThreeMF, pairs: dict) -> str:
     return f"{name}: {', '.join(pairs)}"
 
 
+def op_set_printer(m: ThreeMF, printer: str, process: str, filaments: list[str], root: Path | None = None,
+                   colours: list[str] | None = None, bed_type: str | None = None, overrides: dict | None = None) -> str:
+    """Stamps a complete Bambu `project_settings.config` built from the installed stock presets
+    (see `bambu.export_project_settings`); deliberate `overrides` win over the preset values."""
+    from . import bambu
+    settings, changed = bambu.project_settings(printer, process, filaments, root, colours, bed_type, overrides)
+    m.entries["Metadata/project_settings.config"] = json.dumps(settings, indent=4).encode()
+    m.profiles["project"] = settings
+    return (f"stamped {len(settings)} settings: printer {printer!r}, process {process!r}, "
+            f"filament(s) {', '.join(map(repr, settings.get('filament_settings_id') or filaments))}"
+            + (f"; overrides {', '.join(changed)}" if changed else ""))
+
+
 def op_add_object(m: ThreeMF, name: str, stl: str | None = None, from_3mf: str | None = None,
                   from_object: str | None = None, translate=None, build: bool = True) -> str:
     if stl:

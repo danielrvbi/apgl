@@ -65,13 +65,16 @@ def apg_blend_export(c: Call):
                                 base=(c.root / into) if into else None)
 
 
-OPS = ["inspect", "new", "set-metadata", "set-profile", "transform", "set-printable", "set-material", "add-object",
+OPS = ["inspect", "new", "set-printer", "set-metadata", "set-profile", "transform", "set-printable", "set-material", "add-object",
        "remove-object", "rename", "merge"]
 
 
 @tool("apg_3mf_edit",
       "Inspect or edit a .3mf package (unknown parts/thumbnails/slicer data are preserved). `op` + `args` mirror "
-      "`apgl 3mf <op> <file> <args>`: inspect | new [--unit U] | set-metadata k=v... | set-profile k=v... (slicer settings, e.g. "
+      "`apgl 3mf <op> <file> <args>`: inspect | new [--unit U] [preset flags] | set-printer --printer P --process Q "
+      "--filament 'A[,B]' [--color '#RRGGBB[,…]'] [--bed-type T] [k=v overrides] (a complete Bambu project_settings.config from "
+      "the installed stock presets, e.g. 'Bambu Lab A1 0.4 nozzle' / '0.16mm High Quality @BBL A1' / 'Bambu PLA Basic @BBL A1'; "
+      "needs Bambu Studio) | set-metadata k=v... | set-profile k=v... (slicer settings, e.g. "
       "layer_height=0.2 sparse_infill_density=25%) | transform --object N|--item I [--translate x,y,z] [--rotate-z deg] [--scale s|sx,sy,sz] "
       "[--set '12 numbers'] [--drop] [--center x,y] | set-printable 0|1 --object N | set-material --object N --name PLA [--color #RRGGBB] "
       "[--extruder 2] | add-object --name N (--stl f.stl | --from other.3mf [--from-object M]) [--translate x,y,z] | "

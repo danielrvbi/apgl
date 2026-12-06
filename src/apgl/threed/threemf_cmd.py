@@ -53,11 +53,26 @@ def inspect(path: Path) -> dict:
             "profile_keys": {k: len(v) for k, v in m.profiles.items()}}
 
 
+def _preset_args(x) -> None:
+    x.add_argument("--printer", help="printer preset, e.g. 'Bambu Lab A1 0.4 nozzle'")
+    x.add_argument("--process", help="process preset, e.g. '0.16mm High Quality @BBL A1'")
+    x.add_argument("--filament", help="filament preset(s), comma-separated, one per slot")
+    x.add_argument("--color", help="filament colour(s) #RRGGBB, comma-separated, one per slot")
+    x.add_argument("--bed-type", help="e.g. 'Textured PEI Plate' (default: the preset's)")
+
+
+def _stamp(m, a, root: Path, pairs: list[str] | None = None) -> str:
+    from .bambu import split_list
+    return E.op_set_printer(m, a.printer, a.process, split_list(a.filament), root, split_list(a.color) or None,
+                            a.bed_type, _pairs(pairs or []))
+
+
 def main(argv: list[str], root: Path) -> int:
     p = argparse.ArgumentParser(prog="apgl 3mf")
     sub = p.add_subparsers(dest="op", required=True)
     x = sub.add_parser("inspect"); x.add_argument("file")
-    x = sub.add_parser("new"); x.add_argument("file"); x.add_argument("--unit", default="millimeter")
+    x = sub.add_parser("new"); x.add_argument("file"); x.add_argument("--unit", default="millimeter"); _preset_args(x)
+    x = sub.add_parser("set-printer"); x.add_argument("file"); _preset_args(x); x.add_argument("pairs", nargs="*")
     x = sub.add_parser("set-metadata"); x.add_argument("file"); x.add_argument("pairs", nargs="+")
     x = sub.add_parser("set-profile"); x.add_argument("file"); x.add_argument("pairs", nargs="+")
     x = sub.add_parser("transform"); x.add_argument("file"); x.add_argument("--object"); x.add_argument("--item", type=int)
@@ -81,8 +96,16 @@ def main(argv: list[str], root: Path) -> int:
     if a.op == "new":
         if Path(a.file).exists():
             raise FileExistsError(f"{a.file} exists")
-        new_model(a.file, unit=a.unit)
-        print(f"created {a.file}")
+        m = new_model(a.file, unit=a.unit)
+        msg = ""
+        if a.printer or a.process or a.filament:
+            try:
+                msg = "; " + _stamp(m, a, root)
+            except Exception:
+                Path(a.file).unlink(missing_ok=True)
+                raise
+            m.save()
+        print(f"created {a.file}{msg}")
         return 0
     if a.op == "merge":
         print(E.op_merge(a.out, a.inputs))
@@ -90,6 +113,8 @@ def main(argv: list[str], root: Path) -> int:
     m = ThreeMF.load(a.file)
     if a.op == "set-metadata":
         msg = E.op_set_metadata(m, _pairs(a.pairs))
+    elif a.op == "set-printer":
+        msg = _stamp(m, a, root, a.pairs)
     elif a.op == "set-profile":
         msg = E.op_set_profile(m, _pairs(a.pairs))
     elif a.op == "transform":
