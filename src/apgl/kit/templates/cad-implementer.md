@@ -36,6 +36,10 @@ fabricate; tool failures are terminal — stop and report.
    `update-feature <part> <id> '<json patch>'`, `rm-feature`, `add-export <out> --parts … [--into
    <slicer template .3mf>]`. Every edit validates the whole model and regenerates incrementally
    (only changed parts rebuild; only exports holding them are rewritten).
+   For a multi-step restructure (remove/re-add params, change a script and its params together) use
+   **one** `batch` call: `apg_cad_edit {file, op: "batch", args: ['[["add-param","x","3"],["rm-param","y"]]']}` —
+   validated once, written once, all-or-nothing. Never fire several edits at one file in parallel.
+   Bounds change with `set-param k= --min N|none --max N|none`; `add-param … --replace` overwrites.
 5. `script` features are the escape hatch for geometry the ops cannot express: declare every input
    (`inputs.params`, `inputs.parts`, `inputs.files`) — the script sees nothing else, and the graph
    tracks it only through those declarations.

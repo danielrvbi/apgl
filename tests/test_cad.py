@@ -268,10 +268,41 @@ def test_cad_tools_edit_and_refusal(cad_project):
                                 "args": ["Bolt", '{"op": "fillet", "radius": "missing"}']})
     assert "unknown parameter 'missing'" in out
     assert "missing" not in (root / "models/bolt.cad.json").read_text()
+    batch = json.dumps([["add-param", "len", "20"], ["update-feature", "Bolt", "cylinder1", '{"height": "len"}']])
+    out = tool("apg_cad_edit", {"file": "models/bolt.cad.json", "op": "batch", "args": [batch]})
+    assert "batch of 2 ops" in out, out
     out = tool("apg_cad_export", {"file": "models/bolt.cad.json", "out": "prints/bolt.3mf"})
     assert "wrote 1 objects" in out
     out = tool("apg_mesh_check", {"file": "prints/bolt.3mf"})
     assert "OK" in out.splitlines()[0]
+
+
+def test_batch_bounds_replace_and_atomicity(cad_project):
+    root = cad_project
+    f = "models/bolt2.cad.json"
+    cli(root, "cad", "new", f, "--param", "d=6", "--param", "old=1")
+    cli(root, "cad", "add-part", f, "Bolt", "--no-build")
+    cli(root, "cad", "add-feature", f, "Bolt", '{"op": "cylinder", "radius": "old", "height": 20}', "--no-build")
+    # the old dance: rm-param of a still-referenced param is refused one-by-one ...
+    assert cli(root, "cad", "rm-param", f, "old", "--no-build", check=False)[0] != 0
+    # ... but a batch applies the whole sequence, validating once at the end
+    ops = json.dumps([["update-feature", "Bolt", "cylinder1", '{"radius": "new_r"}'],
+                      ["add-param", "new_r", "3", "--min", "1"], ["rm-param", "old"]])
+    _, out, _ = cli(root, "cad", "batch", f, ops, "--no-build")
+    assert "batch of 3 ops" in out
+    text = (root / f).read_text()
+    assert "new_r" in text and '"old"' not in text
+    # an invalid batch writes nothing
+    before = (root / f).read_text()
+    bad = json.dumps([["add-param", "z", "1"], ["rm-param", "new_r"]])
+    assert cli(root, "cad", "batch", f, bad, "--no-build", check=False)[0] != 0
+    assert (root / f).read_text() == before
+    # bounds can be narrowed/cleared; add-param --replace overwrites
+    cli(root, "cad", "set-param", f, "new_r=", "--min", "none", "--max", "9", "--no-build")
+    p = json.loads((root / f).read_text())["params"]["new_r"]
+    assert "min" not in p and p["max"] == 9.0 and p["value"] == 3
+    cli(root, "cad", "add-param", f, "new_r", "4", "--replace", "--no-build")
+    assert json.loads((root / f).read_text())["params"]["new_r"] == {"value": 4}
 
 
 @pytest.mark.blender

@@ -107,7 +107,7 @@ is not a node variable; `round(x, 0)` takes two arguments; backtick reserved wor
 ### Project flow (a change-set is a project)
 A change-set is a **project** = branch + worktree. `apg_project start <name>` (from the main checkout,
 after the targets are freshly scanned) creates `apg/.worktrees/<name>` with main's graphs. Agents
-work with cwd (`directory`) inside that worktree. **Main is never a mutation place**: spec, plan and
+work with cwd (`directory`) inside that worktree. If a session's cwd is still the main checkout, every shell call (git add/commit included) must pass the worktree path as the shell tool's `workdir`; never commit from main. **Main is never a mutation place**: spec, plan and
 review mutations refuse outside the project worktree; main changes only through
 `apg_project merge <name>` (verify gate → merge → main rebuild → worktree removed). Carve-out: the
 `agent-builder` commits `.opencode/agents/**`, the root `opencode.json` model map and `AGENTS.md`

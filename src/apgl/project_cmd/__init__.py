@@ -88,7 +88,7 @@ def start(root: Path, name: str, flow: str = "full") -> str:
     built = [t.name for t in cfg.targets if paths.db_path(main, t.name).exists()]
     if not built or stale:
         raise ProjectError(f"refused: the main checkout's scan is {'stale for ' + ', '.join(stale) if stale else 'missing'} — "
-                           "a project copies main's graphs. Fix: run `apgl scan --all` in the main checkout, then re-run.")
+                           "a project copies main's graphs. Fix: run `apgl scan --all` in the main checkout (the `apg_scan` tool with all targets), then re-run `apg_project start`.")
     if not repo.path_is_ignored(f"{paths.WORKTREES}/{name}"):
         raise ProjectError(f"refused: {paths.WORKTREES}/ is not gitignored. Fix: re-run `apgl init` (scaffolds the entries) and commit .gitignore.")
     head = repo.head.peel(pygit2.Commit)

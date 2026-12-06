@@ -6,8 +6,9 @@ inputs changed are rebuilt, and only exports containing a changed part are
 rewritten. `--no-build` skips the regeneration. Lengths are millimetres.
 
   new <file> [--param k=v ...]                 inspect <file> [--json]
-  set-param <file> k=v [k=v ...]               impact <file> <param> [<param> ...] [--json]
-  add-param <file> <name> <value|expr> [--min N] [--max N]     rm-param <file> <name>
+  set-param <file> k=v [k=v ...] [--min N|none --max N|none]   impact <file> <param> [<param> ...] [--json]
+  batch <file> '[["rm-param","x"],["add-param","y","3"],...]'   all-or-nothing: one validate, one write, one build
+  add-param <file> <name> <value|expr> [--min N] [--max N] [--replace]     rm-param <file> <name>
   add-part <file> <name> [--material N] [--color #RRGGBB]      rm-part <file> <name>
   set-expect <file> <part> '<json>'   ({"solids": 2, "max_dims": [x,y,z]}; '{}' clears)
   add-feature <file> <part> '<json spec>' [--before <id>]
@@ -21,6 +22,8 @@ rewritten. `--no-build` skips the regeneration. Lengths are millimetres.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import copy
 import json
 from pathlib import Path
 
@@ -116,12 +119,17 @@ def main(argv: list[str], root: Path | None) -> int:
     s = op("inspect")
     s.add_argument("--json", action="store_true")
     s = op("set-param")
-    s.add_argument("pairs", nargs="+")
+    s.add_argument("pairs", nargs="*")
+    s.add_argument("--min")
+    s.add_argument("--max")
     s.add_argument("--no-build", action="store_true")
     s = op("impact")
     s.add_argument("params", nargs="+")
     s.add_argument("--json", action="store_true")
+    s = op("batch", "ops")
+    s.add_argument("--no-build", action="store_true")
     s = op("add-param", "name", "value")
+    s.add_argument("--replace", action="store_true")
     s.add_argument("--min", type=float)
     s.add_argument("--max", type=float)
     s.add_argument("--no-build", action="store_true")
@@ -199,21 +207,83 @@ def main(argv: list[str], root: Path | None) -> int:
         print(export(Evaluator(m, root), m, parts, out, into=into))
         return 0
 
-    m = M.load(path)
+    with _locked(path):
+        m = M.load(path)
+        impact = None
+        if a.op == "batch":
+            ops = json.loads(a.ops)
+            if not isinstance(ops, list) or not all(isinstance(o, list) and o for o in ops):
+                raise CadError("batch takes a JSON list of argv lists, e.g. [[\"rm-param\",\"x\"]]")
+            before = copy.deepcopy(m.raw)
+            msgs = []
+            M._DEFER = True
+            try:
+                for o in ops:
+                    if o[0] in ("batch", "build", "export", "inspect", "impact", "new"):
+                        raise CadError(f"{o[0]!r} is not allowed inside batch")
+                    sa = p.parse_args([str(o[0]), a.file, *map(str, o[1:])])
+                    _, msg1 = _apply(m, sa)
+                    msgs.append(msg1)
+            except BaseException:
+                m.raw = before
+                raise
+            finally:
+                M._DEFER = False
+            errs = m.validate() or []
+            errs += m.violations()
+            if errs:
+                raise CadError("batch refused, nothing written: " + "; ".join(errs))
+            msg = f"batch of {len(ops)} ops: " + "; ".join(msgs)
+        else:
+            impact, msg = _apply(m, a)
+        m.save()
+    print(msg + _regen(path, root, a, impact))
+    return 0
+
+
+def _bound(v):
+    if v is None:
+        return M._UNSET
+    return None if v.lower() in ("none", "null", "-") else float(v)
+
+
+@contextlib.contextmanager
+def _locked(path: Path):
+    """Serialise edits to one file across processes (parallel agents): lock, and the caller re-reads under it."""
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - non-POSIX
+        yield
+        return
+    with open(path.with_name(path.name + ".lock"), "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lk, fcntl.LOCK_UN)
+
+
+def _apply(m, a):
     impact = None
     if a.op == "set-param":
+        lo, hi = _bound(a.min), _bound(a.max)
         pairs = {}
         for kv in a.pairs:
             if "=" not in kv:
                 raise CadError(f"expected name=value, got {kv!r}")
             k, v = kv.split("=", 1)
             pairs[k.strip()] = v
+        if (lo is not M._UNSET or hi is not M._UNSET) and len(pairs) > 1:
+            raise CadError("--min/--max apply to a single parameter; pass one name (name=value, or name= to keep the value)")
+        if not pairs:
+            raise CadError("set-param needs name=value")
         impact = m.affected(list(pairs))
         for k, v in pairs.items():
-            M.set_param(m, k, v)
-        msg = f"set {', '.join(f'{k}={v}' for k, v in pairs.items())}"
+            M.set_param(m, k, v or None, lo, hi)
+        msg = f"set {', '.join(f'{k}={v}' if v else k for k, v in pairs.items())}" + (
+            f" bounds [{a.min}, {a.max}]" if (lo is not M._UNSET or hi is not M._UNSET) else "")
     elif a.op == "add-param":
-        M.add_param(m, a.name, a.value, a.min, a.max)
+        M.add_param(m, a.name, a.value, a.min, a.max, replace=a.replace)
         msg = f"added parameter {a.name}"
     elif a.op == "rm-param":
         M.rm_param(m, a.name)
@@ -242,6 +312,4 @@ def main(argv: list[str], root: Path | None) -> int:
         msg = f"export {a.out} declared"
     else:  # pragma: no cover - argparse guards ops
         raise CadError(f"unknown op {a.op}")
-    m.save()
-    print(msg + _regen(path, root, a, impact))
-    return 0
+    return impact, msg

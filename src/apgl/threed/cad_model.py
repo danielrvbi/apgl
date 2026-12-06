@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import os
 import json
 import math
 import re
@@ -423,7 +424,9 @@ class CadModel:
     def save(self, path: Path | None = None) -> Path:
         p = Path(path or self.path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(self.dumps())
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(self.dumps())
+        os.replace(tmp, p)  # atomic: a crash or a parallel reader never sees a half-written file
         self.path = p
         return p
 
@@ -503,9 +506,14 @@ def _number_or_expr(s: str):
         return s
 
 
+_DEFER = False  # set by `batch`: validate once at the end, not after every step
+
+
 def _checked(m: CadModel, mutate) -> CadModel:
     before = copy.deepcopy(m.raw)
     mutate(m.raw)
+    if _DEFER:
+        return m
     errs = m.validate()
     if errs:
         m.raw = before
@@ -514,13 +522,29 @@ def _checked(m: CadModel, mutate) -> CadModel:
     return m
 
 
-def set_param(m: CadModel, name: str, value) -> CadModel:
+_UNSET = object()
+
+
+def set_param(m: CadModel, name: str, value, min=_UNSET, max=_UNSET) -> CadModel:
+    """Set a value and/or bounds. `value=None` keeps the value; a bound of `None` clears it."""
     if name not in m.params():
         raise CadError(f"no parameter {name!r} (have: {', '.join(m.params()) or 'none'}; use add-param)")
     value = _number_or_expr(value) if isinstance(value, str) else value
 
     def mut(raw):
         cur = raw["params"][name]
+        if min is not _UNSET or max is not _UNSET:
+            if not isinstance(cur, dict):
+                cur = raw["params"][name] = {"value": cur}
+            for k, b in (("min", min), ("max", max)):
+                if b is _UNSET:
+                    continue
+                if b is None:
+                    cur.pop(k, None)
+                else:
+                    cur[k] = float(b)
+        if value is None:
+            return
         if isinstance(cur, dict):
             cur.pop("value", None)
             cur.pop("expr", None)
@@ -528,15 +552,15 @@ def set_param(m: CadModel, name: str, value) -> CadModel:
         else:
             raw["params"][name] = value
     _checked(m, mut)
-    bad = [v for v in m.violations() if v.startswith(f"parameter {name} ")]
+    bad = [] if _DEFER else [v for v in m.violations() if v.startswith(f"parameter {name} ")]
     if bad:
         raise CadError("; ".join(bad))
     return m
 
 
-def add_param(m: CadModel, name: str, value, min=None, max=None) -> CadModel:
-    if name in m.params():
-        raise CadError(f"parameter {name!r} already exists (use set-param)")
+def add_param(m: CadModel, name: str, value, min=None, max=None, replace=False) -> CadModel:
+    if name in m.params() and not replace:
+        raise CadError(f"parameter {name!r} already exists (use set-param, or add-param --replace)")
     value = _number_or_expr(value) if isinstance(value, str) else value
     spec: dict = {"expr" if isinstance(value, str) else "value": value}
     if min is not None:
@@ -549,7 +573,7 @@ def add_param(m: CadModel, name: str, value, min=None, max=None) -> CadModel:
 def rm_param(m: CadModel, name: str) -> CadModel:
     if name not in m.params():
         raise CadError(f"no parameter {name!r}")
-    refs = m.referrers_of_param(name)
+    refs = [] if _DEFER else m.referrers_of_param(name)
     if refs:
         raise CadError(f"parameter {name} is still used by {', '.join(refs)}")
     return _checked(m, lambda raw: raw["params"].pop(name))
