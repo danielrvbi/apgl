@@ -3,6 +3,7 @@
     open --(writer claim, coordinator `action --fix|--wont-fix`)--> actioned
     actioned --(reviewer `resolve`)--> resolved          (terminal)
     actioned --(reviewer `reject`)-->  open (disposition rejected)
+    open (disposition rejected) --(reviewer `resolve`)--> resolved   (reviewer withdraws the rejection)
 
 Feedback is transient: plan targets route into the plan store, durable layer
 targets into `apg/.trans/<layer>/<project>.jsonl`, code/3D targets into the
@@ -136,8 +137,10 @@ def transition(root: Path, fb: str, verb: str, disposition: str | None = None, r
                 raise ReviewError(f"`{fb}` is {st} — only open feedback is actioned")
             r["status"], r["disposition"] = "actioned", disposition
         elif verb == "resolve":
-            if st != "actioned":
-                raise ReviewError(f"`{fb}` is {st} — only actioned feedback is resolved")
+            # A reviewer who rejected a claim may withdraw the rejection (open + rejected -> resolved) without a
+            # pointless re-action round trip through the implementer.
+            if st != "actioned" and not (st == "open" and r.get("disposition") == "rejected"):
+                raise ReviewError(f"`{fb}` is {st} — only actioned (or rejected) feedback is resolved")
             r["status"] = "resolved"
         elif verb == "reject":
             if st != "actioned":

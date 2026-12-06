@@ -107,6 +107,11 @@ def test_plan_execute_review_verify_merge(worktree):
     assert "(wont-fix)" in out and "(fixed)" in out, out
     out = tool(wt, "apg_review_resolve", feedback="lid/feedback-2,lid/feedback-3,lid/feedback-1")
     assert "FAILED" in out and "lid/feedback-1" in out and out.count("-> resolved") == 2, out
+    # a reviewer may withdraw its own rejection: open (rejected) -> resolved, no re-action round trip
+    assert "lid/feedback-4" in tool(wt, "apg_review_add", target="models/cube.3mf::Lid", body="wall too thin")
+    tool(wt, "apg_review_action", feedback="lid/feedback-4", disposition="fix")
+    tool(wt, "apg_review_reject", feedback="lid/feedback-4")
+    assert "resolved" in tool(wt, "apg_review_resolve", feedback="lid/feedback-4")
 
     assert "Verify gate passed" in tool(wt, "apg_plan_verify", project=p)
     md = tool(wt, "apg_plan_render", project=p)
