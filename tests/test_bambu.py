@@ -39,7 +39,7 @@ def _tree(tmp_path):
                      A1[2]: {"inherits": "fdm_filament_pla", "filament_id": "GFA00"},
                      "Bambu PLA Matte @BBL A1": {"inherits": "fdm_filament_pla", "filament_id": "GFA01"}},
     }.items():
-        (p / kind).mkdir(parents=True)
+        (p / kind).mkdir(parents=True, exist_ok=True)
         for name, d in docs.items():
             (p / kind / f"{name}.json").write_text(json.dumps(d))
     return p
@@ -56,9 +56,10 @@ def _fake_cli(monkeypatch, tmp_path, calls):
         fils = cmd[cmd.index("--load-filaments") + 1].split(";")
         docs = [json.loads(Path(f).read_text()) for f in fils]
         settings = {"printer_model": "Bambu Lab A1", "version": "02.09.02.62", "curr_bed_type": "Cool Plate",
+                    "printer_settings_id": A1[0], "print_settings_id": A1[1],
                     "filament_colour": ["#00AE42"], "filament_map": ["1"], "flush_multiplier": ["1"],
                     "filament_ids": [d["filament_id"] for d in docs], "filament_density": [d["filament_density"][0] for d in docs],
-                    "filament_settings_id": [Path(f).stem for f in fils], "wall_loops": "2", "enable_support": "0"}
+                    "filament_settings_id": [d["name"] for d in docs], "wall_loops": "2", "enable_support": "0"}
         with zipfile.ZipFile(Path(cwd) / cmd[cmd.index("--export-3mf") + 1], "w") as z:
             z.writestr("Metadata/project_settings.config", json.dumps(settings))
 
@@ -93,6 +94,10 @@ def test_stamp_pads_colours_overrides_and_guards_flush():
     assert s["filament_flow_ratio"] == ["1", "1"]  # scalar fills every slot
     assert set(changed) == {"curr_bed_type", "wall_loops", "filament_flow_ratio"}
     assert base["filament_colour"] == ["#00AE42"]  # input untouched
+    assert B.flush_matrix(["0", "153", "214", "511", "558", "0", "400", "608", "368", "114", "0", "465", "280", "128",
+                           "149", "0"], 2) == ["0", "153", "558", "0"]
+    assert B.flush_matrix(["0", "280", "300", "0"], 3) == ["0", "280", "300", "300", "0", "300", "300", "300", "0"]
+    assert B.stamp({"flush_volumes_matrix": ["0"] * 16}, 1)[0]["flush_volumes_matrix"] == ["0"]
     with pytest.raises(S.SliceError, match="Partial purging"):
         B.stamp(base, 1, overrides={"flush_multiplier": "0"})
     with pytest.raises(S.SliceError, match="colour"):
@@ -280,3 +285,86 @@ def test_user_preset_resolves_to_system(tmp_path, monkeypatch):
     monkeypatch.setenv("APGL_SLICER_USER_PROFILES", str(tmp_path / "user"))
     d = S.flatten(pdir, "process", f"{A1[1]} - Copy")
     assert d["enable_support"] == "1" and d["wall_loops"] == "2"  # user key over the system chain
+
+
+# ------------------------------------------------------------------ task 3
+
+def _fake_slicer(monkeypatch, tmp_path, calls, used=(1.5, 0.0), changes=0):
+    pdir = _tree(tmp_path / "prof")
+    monkeypatch.setattr(S, "slicer_exe", lambda root: "/fake/BambuStudio")
+    monkeypatch.setattr(S, "profiles_dir", lambda exe, root: pdir)
+
+    def run(cmd, capture_output, text, timeout, cwd):
+        calls.append(cmd)
+        out = Path(cmd[cmd.index("--outputdir") + 1])
+        n = len(cmd[cmd.index("--load-filaments") + 1].split(";"))
+        fil = [{"id": i + 1, "filament_id": "GFA00", "main_used_g": g * 0.9, "total_used_g": g}
+               for i, g in enumerate(used[:n]) if g]
+        (out / "result.json").write_text(json.dumps({"return_code": 0, "sliced_plates": [
+            {"id": 1, "total_predication": 600, "filaments": fil, "filament_change_times": changes,
+             "objects": [{"name": "Cube"}, {"name": "Box"}]}]}))
+        (out / "plate_1.gcode").write_text("; HEADER\n")
+
+        class P:
+            returncode, stdout, stderr = 0, "", ""
+        return P()
+
+    monkeypatch.setattr(S.subprocess, "run", run)
+
+
+def _two_slot_project(tmp_path, monkeypatch, extruders):
+    _fake_cli(monkeypatch, tmp_path, [])
+    src = _source(tmp_path)
+    out = tmp_path / "two.3mf"
+    E.op_bambu_layout(str(out), str(src), extruders=extruders, printer=A1[0], process=A1[1],
+                      filaments=[A1[2], "Bambu PLA Matte @BBL A1"], colours=["#D97757", "#161616"], root=tmp_path)
+    return out
+
+
+@pytest.mark.unit
+def test_slice_loads_every_filament_and_reports_paths(tmp_path, monkeypatch):
+    f = _two_slot_project(tmp_path, monkeypatch, {"Cube": 2})
+    calls = []
+    _fake_slicer(monkeypatch, tmp_path, calls, used=(1.5, 2.25), changes=12)
+    rep = S.slice_3mf(f, tmp_path)
+    fils = calls[0][calls[0].index("--load-filaments") + 1].split(";")
+    assert [Path(x).name for x in fils] == ["filament_1.json", "filament_2.json"]
+    assert json.loads(Path(fils[1]).read_text())["filament_id"] == "GFA01"
+    assert rep["presets"]["filaments"] == [A1[2], "Bambu PLA Matte @BBL A1"]
+    assert [(x["slot"], x["colour"], x["grams"]) for x in rep["filaments"]] == [(1, "#D97757", 1.5), (2, "#161616", 2.25)]
+    assert rep["filament_changes"] == 12 and rep["total_grams"] == 3.75 and not rep["warnings"]
+    assert rep["gcode"][0].endswith("plate_1.gcode") and (tmp_path / rep["gcode"][0]).exists()
+    assert (tmp_path / rep["result_json"]).exists()
+    text = S.render(rep)
+    assert "gcode: apg/.trans/slice/" in text and "2: Bambu PLA Matte @BBL A1 #161616 2.25 g" in text
+
+
+@pytest.mark.unit
+def test_slice_warns_when_extruder_assignment_was_ignored(tmp_path, monkeypatch):
+    f = _two_slot_project(tmp_path, monkeypatch, {"Cube": 2})
+    _fake_slicer(monkeypatch, tmp_path, [], used=(3.0, 0.0))
+    rep = S.slice_3mf(f, tmp_path)
+    assert rep["warnings"] and "Cube -> 2" in rep["warnings"][0] and "WARNING" in S.render(rep)
+    g = _two_slot_project(tmp_path / "b", monkeypatch, {})
+    _fake_slicer(monkeypatch, tmp_path, [], used=(3.0, 0.0))
+    assert not S.slice_3mf(g, tmp_path)["warnings"]  # nothing assigned past slot 1
+
+
+@pytest.mark.unit
+def test_overlay_takes_this_slots_block():
+    fp = {"filament_flow_ratio": ["0.98"], "nozzle_temperature": ["220"]}
+    pkg = {"filament_flow_ratio": ["0.98", "0.95"], "nozzle_temperature": ["220", "230"]}
+    assert S._overlay(fp, pkg, 1, 2) == ["filament_flow_ratio", "nozzle_temperature"]
+    assert fp == {"filament_flow_ratio": ["0.95"], "nozzle_temperature": ["230"]}
+
+
+@pytest.mark.slicer
+@needs_slicer
+def test_real_two_filament_slice(tmp_path):
+    src = _source(tmp_path)
+    out = tmp_path / "two.3mf"
+    E.op_bambu_layout(str(out), str(src), extruders={"Cube": 2}, printer=A1[0], process=A1[1],
+                      filaments=[A1[2], "Bambu PLA Matte @BBL A1"], colours=["#D97757", "#161616"], root=tmp_path)
+    rep = S.slice_3mf(out, tmp_path)
+    assert len(rep["filaments"]) == 2 and all(x["grams"] > 0 for x in rep["filaments"])
+    assert rep["filament_changes"] > 0 and not rep["warnings"] and rep["gcode"]

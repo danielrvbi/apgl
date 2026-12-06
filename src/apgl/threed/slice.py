@@ -120,7 +120,24 @@ def _short(printer_model: str | None) -> str | None:
 
 
 def choose(pdir: Path, pkg: dict, printer: str | None, process: str | None, filament: str | None) -> tuple[str, str, str]:
-    """Preset names: explicit args, else the package's `*_settings_id`, else names derived from its printer/layer height."""
+    """Preset names: explicit args, else the package's `*_settings_id`, else names derived from its printer/layer height.
+    (First filament only; `choose_all` gives every slot.)"""
+    printer, process, fils = choose_all(pdir, pkg, printer, process, filament)
+    return printer, process, fils[0]
+
+
+def _list(v) -> list:
+    if v is None:
+        return []
+    if isinstance(v, list):
+        return [x for x in v if str(x).strip()]
+    return [x.strip() for x in str(v).split(",") if x.strip()]
+
+
+def choose_all(pdir: Path, pkg: dict, printer: str | None, process: str | None,
+               filament: str | list | None) -> tuple[str, str, list[str]]:
+    """Like `choose`, with one filament preset per project slot: an explicit (comma-separated) `filament`, else the
+    package's `filament_settings_id` list, else one derived from its filament type."""
     short = _short(_first(pkg.get("printer_model")))
     printer = printer or _first(pkg.get("printer_settings_id")) or (
         f"Bambu Lab {short} {_first(pkg.get('nozzle_diameter')) or '0.4'} nozzle" if short else None)
@@ -131,21 +148,29 @@ def choose(pdir: Path, pkg: dict, printer: str | None, process: str | None, fila
     lh = _first(pkg.get("layer_height"))
     process = process or _first(pkg.get("print_settings_id")) or (
         f"{float(lh):.2f}mm Standard @BBL {short}" if lh else f"0.20mm Standard @BBL {short}")
-    fil = filament or _first(pkg.get("filament_settings_id"))
-    if not fil:
+    fils = _list(filament) or _list(pkg.get("filament_settings_id"))
+    if not fils:
         ftype = _first(pkg.get("filament_type")) or "PLA"
-        fil = f"Bambu {ftype} Basic"
-    if not preset_file(pdir, "filament", fil).exists() and preset_file(pdir, "filament", f"{fil} @BBL {short}").exists():
-        fil = f"{fil} @BBL {short}"
-    return printer, process, fil
+        fils = [f"Bambu {ftype} Basic"]
+    out = []
+    for fil in fils:
+        if not preset_file(pdir, "filament", fil).exists() and preset_file(pdir, "filament", f"{fil} @BBL {short}").exists():
+            fil = f"{fil} @BBL {short}"
+        out.append(fil)
+    return printer, process, out
 
 
-def _overlay(preset: dict, pkg: dict) -> list[str]:
+def _overlay(preset: dict, pkg: dict, slot: int | None = None, slots: int = 1) -> list[str]:
+    """Overlays the package's keys onto a flattened preset. For a filament preset (`slot` given) a package list
+    holding one value block per project slot contributes only this slot's block."""
     applied = []
     for k, v in pkg.items():
         if k in IDENTITY or k not in preset:
             continue
         cur = preset[k]
+        if slot is not None and slots > 1 and isinstance(v, list) and v and len(v) % slots == 0:
+            n = len(v) // slots
+            v = v[slot * n:(slot + 1) * n]
         if isinstance(cur, list) and not isinstance(v, list):
             v = [v] * max(1, len(cur))
         if cur != v:
@@ -165,9 +190,12 @@ def slice_3mf(f: Path, root: Path | None, printer: str | None = None, process: s
     if pdir is None:
         raise SliceError("unavailable: no slicer profile tree (set APGL_SLICER_PROFILES or `slicer_profiles`)")
     pkg = package_settings(f)
-    names = choose(pdir, pkg, printer, process, filament)
-    presets = {k: flatten(pdir, k, n) for k, n in zip(("machine", "process", "filament"), names)}
-    overridden = _overlay(presets["process"], pkg) + _overlay(presets["filament"], pkg)
+    printer, process, fils = choose_all(pdir, pkg, printer, process, filament)
+    presets = {"machine": flatten(pdir, "machine", printer), "process": flatten(pdir, "process", process)}
+    fpresets = [flatten(pdir, "filament", n) for n in fils]
+    overridden = set(_overlay(presets["process"], pkg))
+    for i, fp in enumerate(fpresets):
+        overridden |= set(_overlay(fp, pkg, i, len(fpresets)))
     out = (root or f.parent) / paths.TRANS / "slice" / f"{f.stem}-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
     files = {}
@@ -175,8 +203,13 @@ def slice_3mf(f: Path, root: Path | None, printer: str | None = None, process: s
         d["from"] = "system"
         files[k] = out / f"{k}.json"
         files[k].write_text(json.dumps(d))
+    ffiles = []
+    for i, d in enumerate(fpresets, start=1):
+        d["from"] = "system"
+        ffiles.append(out / f"filament_{i}.json")
+        ffiles[-1].write_text(json.dumps(d))
     cmd = [exe, "--slice", "0", "--outputdir", str(out),
-           "--load-settings", f"{files['machine']};{files['process']}", "--load-filaments", str(files["filament"]),
+           "--load-settings", f"{files['machine']};{files['process']}", "--load-filaments", ";".join(map(str, ffiles)),
            str(f.resolve())]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=out)
@@ -189,26 +222,68 @@ def slice_3mf(f: Path, root: Path | None, printer: str | None = None, process: s
     r = json.loads(res.read_text())
     if r.get("return_code", 0) != 0:
         raise SliceError(f"slicer error {r.get('return_code')}: {r.get('error_string')}")
-    plates = []
+    colours = _list(pkg.get("filament_colour"))
+    plates, used = [], {}
     for pl in r.get("sliced_plates", []):
+        pf = []
+        for x in pl.get("filaments", []):
+            slot = int(x.get("id") or 1)
+            g = round(x.get("total_used_g", 0), 2)
+            pf.append({"slot": slot, "grams": g, "model_grams": round(x.get("main_used_g", g), 2)})
+            used[slot] = round(used.get(slot, 0) + g, 2)
         plates.append({"plate": pl.get("id"), "minutes": round(pl.get("total_predication", 0) / 60, 1),
                        "grams": round(sum(x.get("total_used_g", 0) for x in pl.get("filaments", [])), 2),
+                       "filaments": pf, "filament_changes": int(pl.get("filament_change_times") or 0),
                        "objects": [o.get("name") for o in pl.get("objects", [])],
                        "warning": pl.get("warning_message") or ""})
+    filaments = [{"slot": i, "preset": n, "colour": colours[i - 1] if i <= len(colours) else None,
+                  "grams": used.get(i, 0.0)} for i, n in enumerate(fils, start=1)]
+    gcode = sorted(out.glob("*.gcode"))
     proc = presets["process"]
     return {
         "file": paths.rel(root, f) if root else str(f),
-        "presets": dict(zip(("printer", "process", "filament"), names)),
+        "presets": {"printer": printer, "process": process, "filament": fils[0], "filaments": fils},
         "package_overrides": sorted(overridden),
         "settings": {"layer_height": _first(proc.get("layer_height")), "wall_loops": _first(proc.get("wall_loops")),
                      "sparse_infill_density": _first(proc.get("sparse_infill_density")),
                      "enable_support": _first(proc.get("enable_support")),
-                     "filament_density": _first(presets["filament"].get("filament_density"))},
+                     "filament_density": _first(fpresets[0].get("filament_density"))},
         "plates": plates,
+        "filaments": filaments,
+        "filament_changes": sum(p["filament_changes"] for p in plates),
         "total_grams": round(sum(x["grams"] for x in plates), 2),
         "total_minutes": round(sum(x["minutes"] for x in plates), 1),
+        "warnings": extruder_warnings(f, len(fils), used),
         "output": paths.rel(root, out) if root else str(out),
+        "gcode": [paths.rel(root, g) if root else str(g) for g in gcode],
+        "result_json": paths.rel(root, res) if root else str(res),
     }
+
+
+def extruder_warnings(f: Path, n_slots: int, used: dict) -> list[str]:
+    """The CLI ignores object-level extruder assignments (only per-triangle `paint_color` is honoured), so a
+    multi-colour project can slice as filament 1 only. Say so instead of reporting the wrong mass/purge."""
+    from .threemf_io import ThreeMF
+    try:
+        m = ThreeMF.load(f)
+    except Exception:  # noqa: BLE001 — a warning pass must never fail the slice
+        return []
+    want = {}
+    for oid, st in m.object_settings.items():
+        ex = [st.get("extruder")] + [p.get("extruder") for p in st.get("parts", [])]
+        for e in ex:
+            if e and str(e).isdigit() and int(e) > 1:
+                want[st.get("name") or oid] = int(e)
+    if not want:
+        return []
+    used_slots = {s for s, g in used.items() if g > 0}
+    if used_slots - {1}:
+        return []
+    painted = any(b"paint_color" in v for k, v in m.entries.items() if k.endswith(".model"))
+    objs = ", ".join(f"{n} -> {e}" for n, e in sorted(want.items()))
+    return [f"objects assigned to filament > 1 ({objs}) but the slice used filament 1 only: the Bambu Studio CLI "
+            f"ignores object-level extruders{'' if painted else ' (only per-triangle paint is honoured)'}; "
+            f"grams, time and purge are for a single-colour print. The Bambu Studio app respects the assignment."]
 
 
 def render(rep: dict) -> str:
@@ -216,12 +291,22 @@ def render(rep: dict) -> str:
     lines = [f"sliced {rep['file']} — {rep['total_grams']} g, {rep['total_minutes']} min "
              f"({int(rep['total_minutes'] // 60)} h {int(rep['total_minutes'] % 60)} m)",
              f"presets: printer {rep['presets']['printer']!r}, process {rep['presets']['process']!r}, "
-             f"filament {rep['presets']['filament']!r}",
+             f"filament {', '.join(map(repr, rep['presets'].get('filaments') or [rep['presets']['filament']]))}",
              f"settings: layer {s['layer_height']} mm, walls {s['wall_loops']}, infill {s['sparse_infill_density']}, "
              f"supports {'on' if str(s['enable_support']) == '1' else 'off'}, density {s['filament_density']} g/cm³",
              f"package overrides applied: {', '.join(rep['package_overrides']) or 'none'}"]
     for p in rep["plates"]:
         lines.append(f"plate {p['plate']}: {p['grams']} g, {p['minutes']} min, objects {', '.join(map(str, p['objects']))}"
+                     + (f", {p['filament_changes']} filament change(s)" if p.get("filament_changes") else "")
                      + (f" — warning: {p['warning']}" if p["warning"] else ""))
-    lines.append(f"output: {rep['output']} (G-code + result.json; transient)")
+    if len(rep.get("filaments", [])) > 1:
+        lines.append("filaments: " + "; ".join(f"{x['slot']}: {x['preset']}{' ' + x['colour'] if x['colour'] else ''} "
+                                               f"{x['grams']} g" for x in rep["filaments"]))
+    for w in rep.get("warnings", []):
+        lines.append(f"WARNING: {w}")
+    lines.append(f"output: {rep['output']} (transient)")
+    for g in rep.get("gcode", []):
+        lines.append(f"  gcode: {g}")
+    if rep.get("result_json"):
+        lines.append(f"  result: {rep['result_json']}")
     return "\n".join(lines)

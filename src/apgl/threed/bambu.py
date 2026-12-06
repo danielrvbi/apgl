@@ -24,12 +24,14 @@ from pathlib import Path
 from .. import paths
 from .slice import SliceError, _short, flatten, preset_file, profiles_dir, slicer_exe
 
-# identity arrays the CLI leaves at one entry however many filaments are loaded
-PAD_PER_FILAMENT = ("default_filament_colour", "filament_colour", "filament_is_mixed", "filament_map", "filament_map_2",
-                    "filament_mixed_components", "filament_mixed_gradient", "filament_mixed_gradient_curve",
-                    "filament_mixed_gradient_per_part", "filament_mixed_gradient_range",
-                    "filament_mixed_sublayer_ratios", "filament_nozzle_map", "filament_retract_length_toolchange",
-                    "filament_retract_restart_extra_toolchange", "filament_volume_map")
+# identity arrays the CLI leaves at one entry however many filaments are loaded, sized per filament the way the
+# app saves them. (`filament_nozzle_map` / `filament_volume_map` look alike but are per nozzle: padding them makes
+# the CLI's G-code export fail without a message.)
+PAD_PER_FILAMENT = ("default_filament_colour", "filament_colour", "filament_colour_type", "filament_is_mixed",
+                    "filament_map", "filament_map_2", "filament_mixed_components", "filament_mixed_gradient",
+                    "filament_mixed_gradient_curve", "filament_mixed_gradient_per_part", "filament_mixed_gradient_range",
+                    "filament_mixed_sublayer_ratios", "filament_multi_colour", "filament_retract_length_toolchange",
+                    "filament_retract_restart_extra_toolchange")
 DEFAULT_COLOUR = "#00AE42"  # Bambu Studio's default filament colour
 
 
@@ -76,14 +78,20 @@ def write_presets(presets: dict, out: Path) -> list[str]:
     """Writes the flattened presets as JSON files and returns the CLI's `--load-settings/--load-filaments` args."""
     out.mkdir(parents=True, exist_ok=True)
     files = {}
-    for k in ("machine", "process"):
+    names = presets.get("names") or {}
+    for k, label in (("machine", "printer"), ("process", "process")):
         d = dict(presets[k], **{"from": "system"})
+        if names.get(label):
+            d["name"] = names[label]
         files[k] = out / f"{k}.json"
         files[k].write_text(json.dumps(d))
     fils = []
     for i, d in enumerate(presets["filaments"], start=1):
         f = out / f"filament_{i}.json"
-        f.write_text(json.dumps(dict(d, **{"from": "system"})))
+        d = dict(d, **{"from": "system"})
+        if i <= len(names.get("filaments") or []):
+            d["name"] = names["filaments"][i - 1]
+        f.write_text(json.dumps(d))
         fils.append(str(f))
     return ["--load-settings", f"{files['machine']};{files['process']}", "--load-filaments", ";".join(fils)]
 
@@ -159,6 +167,18 @@ def _hex(c: str) -> str:
     return c[:7].upper()
 
 
+def flush_matrix(cur: list | None, n: int) -> list[str]:
+    """`flush_volumes_matrix` sized n x n (the CLI refuses another size: "Flush volumes matrix do not match to the
+    correct size!"). The exported matrix is 4 x 4; its top-left block is kept, new cells take its largest
+    off-diagonal purge (conservative; Bambu Studio recomputes from colours when the project is opened)."""
+    import math
+    cur = [str(x) for x in (cur or [])]
+    k = math.isqrt(len(cur)) if cur and math.isqrt(len(cur)) ** 2 == len(cur) else 0
+    off = [float(cur[i * k + j]) for i in range(k) for j in range(k) if i != j] if k else []
+    fill = (str(int(max(off))) if max(off).is_integer() else str(max(off))) if off else "280"
+    return [("0" if i == j else (cur[i * k + j] if i < k and j < k else fill)) for i in range(n) for j in range(n)]
+
+
 def stamp(settings: dict, n_filaments: int, colours: list[str] | None = None, bed_type: str | None = None,
           overrides: dict | None = None) -> tuple[dict, list[str]]:
     """Pads per-filament identity arrays to `n_filaments`, sets colours/bed type and deliberate overrides
@@ -168,6 +188,8 @@ def stamp(settings: dict, n_filaments: int, colours: list[str] | None = None, be
         v = s.get(k)
         if isinstance(v, list) and v and len(v) < n_filaments:
             s[k] = v + [v[-1]] * (n_filaments - len(v))
+    if "flush_volumes_matrix" in s:
+        s["flush_volumes_matrix"] = flush_matrix(s.get("flush_volumes_matrix"), n_filaments)
     if colours:
         cs = [_hex(c) for c in colours]
         if len(cs) > n_filaments:
@@ -175,6 +197,8 @@ def stamp(settings: dict, n_filaments: int, colours: list[str] | None = None, be
         cur = list(s.get("filament_colour") or [DEFAULT_COLOUR] * n_filaments)
         cur[:len(cs)] = cs
         s["filament_colour"] = cur
+        if isinstance(s.get("filament_multi_colour"), list):
+            s["filament_multi_colour"] = list(cur)
     changed = []
     if bed_type:
         s["curr_bed_type"] = bed_type

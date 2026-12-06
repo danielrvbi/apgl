@@ -124,10 +124,12 @@ def apg_mesh_check(c: Call):
 
 @tool("apg_slice", "Slice a .3mf with the Bambu Studio CLI (headless) and report the real filament mass (g), print time and the "
       "effective layer height / walls / infill / supports. Presets default to the package's stamped printer/process/filament "
-      "(flattened from the slicer's system profiles, with the package's own keys such as wall_loops overlaid). Output stays "
-      "in apg/.trans/slice. Says `unavailable` when no slicer is installed — then mass/time stay unverified.",
+      "(flattened from the slicer's system or user profiles, with the package's own keys such as wall_loops overlaid); every "
+      "filament slot of the project is loaded, and grams per filament, filament changes and a warning when an object's "
+      "filament assignment was not used are reported. Output (G-code + result.json, paths returned) stays in "
+      "apg/.trans/slice. Says `unavailable` when no slicer is installed — then mass/time stay unverified.",
       {"file": s(".3mf path", True), "printer": s("printer preset, e.g. 'Bambu Lab A1 0.4 nozzle'"),
-       "process": s("process preset, e.g. '0.20mm Standard @BBL A1'"), "filament": s("filament preset, e.g. 'Bambu PLA Basic @BBL A1'"),
+       "process": s("process preset, e.g. '0.20mm Standard @BBL A1'"), "filament": s("filament preset(s), comma-separated per slot, e.g. 'Bambu PLA Basic @BBL A1'"),
        "json": s('"true" for the full JSON report')}, timeout_ms=1_200_000, bundle="3d")
 def apg_slice(c: Call):
     from ..threed.slice import SliceError, render, slice_3mf
