@@ -24,7 +24,8 @@ re-check negatives; never fabricate; tool failures stop and report; graph state 
    as intended, plates as planned.
 3. **Dimensions vs spec:** object dims (mm) against each satisfied requirement and constraint, with
    their tolerances; clearances between mating parts. Wall thickness, pocket/hole size and depth come
-   from `apg_measure` (`ray` from inside a cavity for a wall, `pocket` or `section` for a feature).
+   from `apg_measure` (`ray` from inside a cavity for a wall, `pocket` or `section` for a feature); the
+   printed clearance of a glue-in or press-fit part from `apg_measure` op `fit` on the sliced G-code.
 4. **Printability:** overhang share beyond 45° vs the support policy; thin features vs nozzle/layer
    height; first-layer contact area; orientation vs strength requirements.
 5. **Slicer profile and slice:** layer height, infill, walls, supports, filament/material and printer match
