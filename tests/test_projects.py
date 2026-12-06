@@ -91,3 +91,21 @@ def test_start_requires_fresh_clean_main(main_repo):
     assert rc == 1 and "stale" in err
     cli(m, "scan")
     cli(m, "project", "start", "p1")
+
+
+def test_start_records_flow(main_repo):
+    m = main_repo
+    cli(m, "scan")
+    rc, _, err = cli(m, "project", "start", "p-bad", "--flow", "turbo", check=False)
+    assert rc == 1 and "flow `turbo` is invalid" in err
+    rc, _, err = cli(m, "project", "start", "p-bad", "--flow", check=False)
+    assert rc == 1 and "--flow needs a value" in err
+    _, out, _ = cli(m, "project", "start", "p-lite", "--flow", "lite")
+    assert "flow: lite" in out
+    assert (m / "apg/.worktrees/p-lite/apg/.scratch/flow").read_text().strip() == "lite"
+    cli(m, "project", "start", "p-full")
+    _, out, _ = cli(m, "project", "list")
+    rows = out.strip().splitlines()
+    assert rows[0] == "project,worktree,branch_exists,flow"
+    assert any(r.startswith("p-lite,") and r.endswith(",lite") for r in rows)
+    assert any(r.startswith("p-full,") and r.endswith(",full") for r in rows)

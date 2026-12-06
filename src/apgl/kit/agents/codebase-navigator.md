@@ -137,6 +137,20 @@ Implementation never starts before stages 2, 4, 6 and 7 are green. A failed revi
 prints<!-- /apgl:3d --> and focused code changes) runs stages 3 + 5 as **one** `plan-writer` dispatch (skeleton and
 tasks together) and stages 4 + 6 + 7 as **one** `plan-review` dispatch in **combined** mode.
 
+**Lite flow.** A small change-set (the bound above) may run lite: every checklist still runs, but
+the serial waits go. The worktree's `apg/.scratch/flow` holds `lite` or `full` (set by
+`apg_project start <name>` with `flow`); read it when you resume a project. "Run full" / "run lite"
+from the human overrides it.
+| Step | Lite |
+|---|---|
+| Spec + plan | `spec-writer`, then at once **one** `plan-writer` dispatch (skeleton + tasks) — no wait for spec-review |
+| Pre-implementation gate | `spec-review` and `plan-review` (combined mode) **in the same message** (parallel); both must be green |
+| Fix round | all open items of each writer in one dispatch per writer (spec changes reach the `plan-writer` too), then both reviewers again in parallel; after **one** failed round ask the human |
+| Implement | unchanged |
+| Review | **one** `implementation-phase-reviewer` dispatch after the **last** phase, covering every phase and the final divergence review<!-- apgl:3d -->; `print-reviewer`/`visual-reviewer` in the same message when printable geometry, slicer settings or a visual-match requirement changed<!-- /apgl:3d --> |
+Leave lite for the full flow (say so) when the plan exceeds the small bound or the final review
+returns blocking findings in more than one phase. `apg_plan_verify` stays the merge gate only.
+
 **Review rounds.** Only blocking findings become Feedback; advisories come back in the reviewer's report
 and ride along in the next writer dispatch that happens anyway — never a dispatch of their own. A
 re-review resolves or rejects every actioned item and adds new blocking ones in the same dispatch.

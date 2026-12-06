@@ -27,6 +27,8 @@ graph per target: agent definitions, structural text, code (through apg's fronte
 - **CAD is parametric and native:** the `.cad.json` (parameters, parts, ordered features, exports) is the
   source of truth; B-Rep, STEP, meshes and its exported `.3mf` are derived — regenerate, never hand-edit.
 <!-- /apgl:3d -->
+- **Flow size:** a small change-set may run the **lite flow**: spec and plan written back to back, spec and
+  plan reviews in parallel, one final implementation review. The navigator's prompt defines it.
 - **Rescan after committing** (`apg_scan`) so the graph matches the tree.
 
 ## Targets
