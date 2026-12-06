@@ -184,7 +184,7 @@ def apg_image_trace(c: Call):
 # ----------------------------------------------------------- parametric CAD
 
 CAD_OPS = ["inspect", "impact", "new", "set-param", "add-param", "rm-param", "add-part", "rm-part", "set-expect", "add-feature",
-           "update-feature", "rm-feature", "add-export"]
+           "update-feature", "rm-feature", "add-export", "batch"]
 
 
 def _cad_cli(c: Call, args: list[str]) -> str:
@@ -212,7 +212,8 @@ def _cad_cli(c: Call, args: list[str]) -> str:
       "[--max N] | rm-param <name> | add-part <name> [--material PLA --color #RRGGBB] | rm-part <name> | "
       "set-expect <part> '{\"solids\": N, \"max_dims\": [x,y,z], \"min_dims\": [x,y,z]}' (mesh-check targets; '{}' clears) | "
       "add-feature <part> '<json>' [--before id] | update-feature <part> <id> '<json patch>' | rm-feature <part> <id> | "
-      "add-export <out.3mf|.step|.brep|.stl> [--parts A,B] [--into template.3mf]. Add `--no-build` to skip regeneration. "
+      "add-export <out.3mf|.step|.brep|.stl> [--parts A,B] [--into template.3mf] | batch '[[\"<op>\", <args>...], ...]' "
+      "(several edits validated once, written once, all-or-nothing). Add `--no-build` to skip regeneration. "
       "Feature ops (strings are expressions over parameter names): box{size:[x,y,z]} cylinder{radius,height} "
       "sphere{radius} cone{radius1,radius2,height} extrude{profile:{kind:rect,size}|{kind:circle,radius}|"
       "{kind:polygon,points},height} — primitives sit centred on z=0, then at:[x,y,z] rotate:[rx,ry,rz] "
